@@ -1,5 +1,10 @@
 # ACIM Reader (iOS)
 
+> There is an Android build of the same reader in [`android/`](android/). It
+> shares this corpus and these design tokens, but not the voice: on the phone it
+> targets, Kokoro synthesises at 3.8x real time and cannot stream. See
+> [`android/BENCHMARK.md`](android/BENCHMARK.md).
+
 An iPhone app that reads **A Course in Miracles** aloud, page by page, and marks
 the position being read: the sentence coming next leans in, the sentence being
 read is full ink, and an orange marker rides the two or three words being
