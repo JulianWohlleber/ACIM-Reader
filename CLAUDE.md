@@ -217,6 +217,22 @@ redrawn when the marker moves. **If you add a signal from the reader to the
 view, say where it is observed, and check that something actually observes
 it.** A comment claiming an observation is not an observation.
 
+## Compose: a settle is not always a movement
+
+The reading view reports `pagerState.settledPage` back to the model as "the
+reader browsed to this page". The first value a `snapshotFlow` gives you is not
+a movement, though — it is the state as it already stands. After a chapter
+change that value is the *old* chapter's page index, and reporting it as a
+browse is what broke pressing play: the view was moved to the voice, the stale
+index arrived, the model was told the reader had browsed away, and following
+was switched off before the pager had even been synced. `drop(1)` is the fix,
+and it is safe because the collector restarts whenever the pages change.
+
+**Do not derive what is on screen from state that has to travel.** The page
+counter read the view position, which only catches up once a settle has been
+reported to the model — so the number stood a page behind the paper in your
+hands. Read the pager.
+
 ## Controls
 
 **A plain `Button` around a bare `Text` owns only its glyphs.** A tap a few
