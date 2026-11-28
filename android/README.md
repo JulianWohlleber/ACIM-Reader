@@ -148,3 +148,6 @@ the missing phonemiser was found.
   which were calibrated in words per minute. All three use 1.0.
 - Paragraphs are set with an indented first line rather than a gap: Compose has
   no paragraph-spacing property. The iOS build uses spacing.
+- The first swipe *away* from the voice can still cost a page while the voice is
+  turning pages underneath it — three swipes travelled two pages rather than
+  three. Once browsing, paging is exact (three swipes, three pages).

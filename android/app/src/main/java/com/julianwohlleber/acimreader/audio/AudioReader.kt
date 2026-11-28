@@ -129,6 +129,17 @@ class AudioReader(context: Context) {
 
     /** The next sentence to hand to the player. */
     private var nextToEnqueue = 0
+
+    /**
+     * True while this run has not handed anything to the player yet.
+     *
+     * The look-ahead only helps once it *is* ahead. Starting from silence with
+     * a single clip ready hands over, say, two seconds of audio whose successor
+     * needs three seconds to make, and the track runs dry at the very first
+     * boundary — the one gap a reader hears every single time they press play.
+     * So the first clip is held back until the one after it exists.
+     */
+    private var coldStart = false
     private var ticker: Job? = null
 
     init {
@@ -239,6 +250,7 @@ class AudioReader(context: Context) {
 
     fun stop() {
         cancelAllPending()
+        coldStart = false
         player.reset()
         ticker?.cancel()
         ticker = null
@@ -289,7 +301,8 @@ class AudioReader(context: Context) {
         persistPosition()
         _isPaused.value = false
         _isPlaying.value = true
-        _isPreparing.value = clips[key(id)] == null
+        coldStart = true
+        _isPreparing.value = true
         startTicking()
         pump()
     }
@@ -312,6 +325,22 @@ class AudioReader(context: Context) {
     private fun pump() {
         val book = book ?: return
         if (!_isPlaying.value && !_isPreparing.value) return
+
+        // Starting from silence, hold the first clip back until its successor
+        // is ready too; see `coldStart`. The spinner on the transport is
+        // already showing while this waits.
+        if (coldStart && player.queuedCount == 0) {
+            val secondId = nextToEnqueue + 1
+            val haveFirst = clips[key(nextToEnqueue)] != null
+            val haveSecond = secondId >= book.sentenceCount || clips[key(secondId)] != null
+            if (!haveFirst || !haveSecond) {
+                val first = nextToEnqueue
+                scope.launch { synthesize(first) }
+                if (secondId < book.sentenceCount) scope.launch { synthesize(secondId) }
+                return
+            }
+            coldStart = false
+        }
 
         while (player.queuedCount < QUEUE_DEPTH && nextToEnqueue < book.sentenceCount) {
             val clip = clips[key(nextToEnqueue)]
@@ -457,8 +486,11 @@ class AudioReader(context: Context) {
             return
         }
         // Synthesis could not keep up. Put the clock back and carry on as soon
-        // as the clip lands; the look-ahead makes this rare.
+        // as the clips land; the look-ahead makes this rare. Treated as a cold
+        // start, so it waits for two clips rather than restarting into the
+        // same shortfall it just hit.
         _isPreparing.value = true
+        coldStart = true
         player.reset()
         pump()
     }

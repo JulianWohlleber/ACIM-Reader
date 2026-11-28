@@ -165,21 +165,66 @@ Measured, not judged. `AudioTrack.getUnderrunCount()` counts every time the
 track ran dry; across a run of sentences it must not move.
 
 ```
-adb shell am start -n com.julianwohlleber.acimreader/.PlaybackCheckActivity --ei from 0 --ei count 6
+adb shell am start -n com.julianwohlleber.acimreader/.PlaybackCheckActivity --ei from 300 --ei count 5
 adb logcat -s ACIMCheck:I
 ```
 
-Sentences 0–5, Supertonic, on the phone:
-
 ```
-   0.01s  sentence 0  underruns=0
-   8.92s  sentence 1  underruns=0
-  11.07s  sentence 2  underruns=0
-  14.04s  sentence 3  underruns=0
-  18.28s  sentence 4  underruns=0
-  22.72s  sentence 5  underruns=0
+   0.00s  sentence 300  underruns=0
+  13.05s  sentence 301  underruns=0
+  16.52s  sentence 302  underruns=0
+  20.10s  sentence 303  underruns=0
+  23.84s  sentence 304  underruns=0
+  29.30s  sentence 305  underruns=0
+  --- seeking to 317 mid-playback ---
+  after seek: sentence=320 playing=true underruns=0
+
+underruns total : 0   (0 means nothing stopped)
+marker steps    : 66  regressions: 0
+sentences played: 6  reached the last third: 5
 ```
 
-**Zero underruns**, and the boundaries fall 2.15 s, 2.97 s, 4.24 s and 4.44 s
-apart, which is the length of those sentences. The hardware's own counter says
-nothing stopped between them.
+**Zero underruns** across the run *and* across a seek in the middle of it. The
+marker advanced 66 times and never went backwards, and it reached the last third
+of all five completed sentences before the voice moved on — so it is not
+lagging. (Sentence 301 carries a quoted phrase, which is the case that used to
+drop a word on iOS.)
+
+One underrun did show up before this, always at the very first boundary of a
+run. The look-ahead only helps once it *is* ahead: starting from silence with
+one clip ready hands over two seconds of audio whose successor needs three
+seconds to make. `AudioReader.coldStart` now holds the first clip back until the
+one after it exists, and the transport shows its spinner while it waits. The
+same rule is applied after an underrun, so a shortfall is not restarted into
+itself.
+
+## 7. The reading view, on the phone
+
+A locked Android phone refuses `screencap` and pauses the activity, so this
+needed the phone awake and unlocked (`adb shell svc power stayon true`).
+
+Confirmed by screenshot while the voice ran:
+
+- all four strengths at once — body grey, the sentence coming next in the
+  mid-tone, the sentence being read in full ink, and a translucent orange band
+  over two or three words with the text readable through it
+- the band travels: "temporary" → "communication with" → "of the Sonship" on
+  successive captures, always starting at the word being spoken
+- the view turns pages by itself while following the voice (8 → 9 → 14)
+- **a swipe moves the view only**: three pages on, header turns to BROWSING with
+  "The voice is at 1.I", and the audio ran straight through it (sentences
+  132→135, no underrun)
+- **a tap moves the audio**: tapping a sentence mid-page jumped the voice from
+  sentence 150 to 178 and carried on, with no underrun, and the view returned to
+  following
+
+### A bug this found
+
+The view position thrashed — `following=false audio=115 view=102` with no input
+at all — because the pager reported *programmatic* scrolls back as if the reader
+had swiped. The view following the voice over a page break settles the pager,
+the settle handler moved the view to that page's first sentence and dropped out
+of following, and the scroll nobody asked for undid the one that had just
+happened. A settled page that is already the page the view position implies is
+no longer treated as a browse. The same change stopped the voice yanking a page
+back out from under a finger already moving it.

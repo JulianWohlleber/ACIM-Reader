@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,18 +103,31 @@ fun ReaderScreen(
             val nextChapter = book.chapter(viewChapterId + 1)
             val total = (pages.size + if (nextChapter != null) 1 else 0).coerceAtLeast(1)
             val wanted = paginator.pageIndex(viewSentenceId, pages)
-            LaunchedEffect(wanted, pages.size) {
-                pageCounter = wanted to pages.size.coerceAtLeast(1)
-            }
 
             val pagerState = rememberPagerState(
                 initialPage = wanted.coerceIn(0, total - 1),
                 pageCount = { total },
             )
 
+            // The counter says which page is in front of you, so it reads the
+            // pager and not the view position. The view position only catches
+            // up once a settle has been reported back to the model, so a number
+            // derived from it stood a page behind the paper in your hands.
+            LaunchedEffect(pagerState, pages) {
+                snapshotFlow { pagerState.currentPage }.collect { index ->
+                    pageCounter = index to pages.size.coerceAtLeast(1)
+                }
+            }
+
             // The view position moved on its own — a tap, or the voice crossing
             // a page break while the reader is following it.
-            LaunchedEffect(wanted, total) {
+            //
+            // Only while following, and never mid-drag. The voice turning a
+            // page underneath a finger that is already moving the page yanks
+            // it back, which is why a first swipe away from the voice used to
+            // travel one page instead of three.
+            LaunchedEffect(wanted, total, following) {
+                if (!following || pagerState.isScrollInProgress) return@LaunchedEffect
                 if (wanted in 0 until total && pagerState.currentPage != wanted) {
                     pagerState.scrollToPage(wanted)
                 }
@@ -121,12 +135,30 @@ fun ReaderScreen(
 
             // The finger moved the page. This never touches the audio: it only
             // says where the eye is, and whether the voice is still on screen.
+            //
+            // A programmatic scroll settles here too — the view following the
+            // voice over a page break is one — and reporting that back as a
+            // browse is what made the position thrash: the view would be moved
+            // to the page's first sentence and dropped out of following, a
+            // scroll nobody asked for undoing the one that had just happened.
+            // So a settled page that is already the page the view position
+            // implies is not a browse, and is ignored.
+            // `drop(1)`, because the first value here is not a movement but the
+            // state as it already stands. After a chapter change that value is
+            // the *old* chapter's page index, which no longer means anything —
+            // and reporting it as a browse was what broke pressing play: the
+            // view was moved to the voice, the stale index arrived, the model
+            // was told the reader had browsed away, and following was switched
+            // off again before the pager had even been synced.
             LaunchedEffect(pagerState, pages) {
-                snapshotFlow { pagerState.settledPage }.collect { index ->
+                snapshotFlow { pagerState.settledPage }.drop(1).collect { index ->
                     val page = pages.getOrNull(index) ?: return@collect
+                    val here = model.viewSentenceId.value
+                    if (index == paginator.pageIndex(here, pages)) return@collect
                     model.browsed(
                         toSentence = page.firstSentenceId,
-                        holdsAudio = audioSentenceId in page.firstSentenceId..page.lastSentenceId,
+                        holdsAudio = reader.currentSentenceId.value in
+                            page.firstSentenceId..page.lastSentenceId,
                     )
                 }
             }
