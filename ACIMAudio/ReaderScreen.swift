@@ -66,7 +66,10 @@ struct ReaderScreen: View {
             ChaptersView(book: book,
                          progress: viewModel.audio.progress,
                          onPick: { viewModel.jump(toSentence: $0) },
-                         startChapterID: viewModel.viewChapterID)
+                         // Where the voice is, not where the eye wandered off
+                         // to: the index is for finding your way back.
+                         startChapterID: book.chapterID(ofSentence: viewModel.audio.currentSentenceID)
+                             ?? viewModel.viewChapterID)
         }
     }
 

@@ -189,7 +189,7 @@ struct ChaptersView: View {
                 .padding(.horizontal, Grid.margin * CGFloat(1 - openness))
                 .opacity(openness)
 
-            content(chapter, openness: openness)
+            content(chapter, index: index, openness: openness)
                 .opacity(namedness)
 
             // The rule as a line, lying over the type. Titles come out from
@@ -231,7 +231,7 @@ struct ChaptersView: View {
     /// One block of type for every state. The eyebrow and the tiles grow out of
     /// zero height, and the title itself is a single `Text` whose size, weight
     /// and colour are read straight off `openness`.
-    private func content(_ chapter: Chapter, openness: Double) -> some View {
+    private func content(_ chapter: Chapter, index: Int, openness: Double) -> some View {
         let tiles = book.sections(ofChapter: chapter.id).filter { !$0.roman.isEmpty }
         let eyebrow = chapter.number == 0
             ? chapter.part.displayName
@@ -247,9 +247,21 @@ struct ChaptersView: View {
                 .clipped()
                 .opacity(openness)
 
+            // A tap on a chapter that is not in focus brings it into focus; it
+            // does not start reading it. Opening the index to look for
+            // something and being read to instead is the wrong answer to a
+            // tap. Once the chapter *is* open, the same tap starts it — which
+            // is also the only way into a chapter that prints no sections.
             Button {
-                onPick(chapter.firstSentenceID)
-                dismiss()
+                if openness > 0.9 {
+                    onPick(chapter.firstSentenceID)
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                        position = Double(index)
+                    }
+                    dragAnchor = Double(index)
+                }
             } label: {
                 Text(title(chapter))
                     .font(.custom("HelveticaNeue", size: 16 + 5 * CGFloat(openness))
