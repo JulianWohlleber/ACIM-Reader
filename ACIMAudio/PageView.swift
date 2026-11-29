@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 extension NSAttributedString.Key {
+    /// Marks a section heading, which belongs to no sentence: it is never
+    /// spoken, never tapped into, and is coloured as type rather than as text
+    /// waiting to be read.
+    static let acimHeading = NSAttributedString.Key("acimHeading")
+
     /// Carries the global sentence id on every glyph of that sentence, so a tap
     /// anywhere in the running text resolves to exactly one sentence — the
     /// audio position.
@@ -94,6 +99,13 @@ struct PageTextView: UIViewRepresentable {
         let out = NSMutableAttributedString(attributedString: page.text)
         let whole = NSRange(location: 0, length: out.length)
         out.addAttribute(.foregroundColor, value: theme.inkMuted, range: whole)
+
+        // Headings are not part of the reading, so they do not sit back in
+        // grey with the text that has not been reached yet.
+        page.text.enumerateAttribute(.acimHeading, in: whole) { value, range, _ in
+            guard value != nil else { return }
+            out.addAttribute(.foregroundColor, value: theme.ink, range: range)
+        }
 
         let nextSentenceID = currentSentenceID + 1
         var sentenceOnPage: NSRange?
