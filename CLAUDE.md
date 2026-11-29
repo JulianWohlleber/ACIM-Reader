@@ -1,4 +1,10 @@
-# Working on ACIM Reader
+# Working on betterEpub
+
+A reader that speaks a book aloud on the device and marks where the voice is.
+*A Course in Miracles* is the first book, not the subject: the audio path, the
+reading view and the traps below are about reading any book this way. There are
+two implementations — iOS in `ACIMAudio/`, Android in `android/` — which share
+the corpus and the design tokens but no code.
 
 Traps that cost real time here, and the invariants that keep the app honest.
 Each one is written as what you will see, what is actually wrong, and the rule
