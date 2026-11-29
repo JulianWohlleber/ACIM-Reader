@@ -17,6 +17,9 @@ import SwiftUI
 /// accordion opens *while* you drag.
 struct ChaptersView: View {
     let book: ACIMBook
+    /// What has been heard. The index is the only place in the app that shows
+    /// the shape of a reading rather than a position in it.
+    @ObservedObject var progress: ReadingProgress
     /// The sentence to jump to. Call with Section.firstSentenceID or Chapter.firstSentenceID.
     let onPick: (Int) -> Void
     /// The chapter to open on, so the overview starts where the reader is.
@@ -168,10 +171,19 @@ struct ChaptersView: View {
         // Nothing here is swapped for something else. The rule grows into the
         // selector, and the title is one block throughout — it only gets
         // larger, heavier and paler as its chapter comes into focus.
+        // How much of this chapter has been heard. Both the line and the
+        // selector carry it, so the reading stays visible at every point of
+        // the drag rather than appearing only once a chapter opens.
+        let heard = progress.fraction(from: chapter.firstSentenceID,
+                                      through: chapter.lastSentenceID)
+
         return ZStack(alignment: .topLeading) {
-            // The rule, grown: full row height, no margins, ink.
-            Rectangle()
-                .fill(theme.inkC)
+            // The rule, grown: full row height, no margins. The part that has
+            // been read is accent, the part still to come stays ink — the
+            // selector *is* the progress bar, rather than carrying one.
+            filled(width: width - Grid.margin * 2 * CGFloat(1 - openness),
+                   fraction: heard,
+                   rest: theme.inkC)
                 .frame(height: 2 + CGFloat(openness) * (height - 2))
                 .padding(.horizontal, Grid.margin * CGFloat(1 - openness))
                 .opacity(openness)
@@ -181,8 +193,7 @@ struct ChaptersView: View {
 
             // The rule as a line, lying over the type. Titles come out from
             // under it; it fades only once the selector has taken its place.
-            Rectangle()
-                .fill(theme.hairlineC)
+            filled(width: width - Grid.margin * 2, fraction: heard, rest: theme.hairlineC)
                 .frame(height: 2)
                 .padding(.horizontal, Grid.margin)
                 .opacity(1 - openness)
@@ -195,6 +206,16 @@ struct ChaptersView: View {
                 position = Double(index)
             }
             dragAnchor = Double(index)
+        }
+    }
+
+    /// A bar that is accent as far as it has been heard and `rest` after that.
+    private func filled(width: CGFloat, fraction: Double, rest: Color) -> some View {
+        ZStack(alignment: .leading) {
+            Rectangle().fill(rest)
+            Rectangle()
+                .fill(theme.accentC)
+                .frame(width: max(0, width) * CGFloat(min(max(fraction, 0), 1)))
         }
     }
 
@@ -234,15 +255,30 @@ struct ChaptersView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 44, maximum: 44), spacing: Grid.x(1))],
                           alignment: .leading, spacing: Grid.x(1)) {
                     ForEach(tiles) { section in
+                        let heard = progress.fraction(from: section.firstSentenceID,
+                                                      through: section.lastSentenceID)
+                        let done = progress.isComplete(from: section.firstSentenceID,
+                                                       through: section.lastSentenceID)
                         Button {
                             onPick(section.firstSentenceID)
                             dismiss()
                         } label: {
-                            Text(section.roman)
-                                .font(.ramsMedium(15))
-                                .foregroundStyle(theme.paperC)
-                                .frame(width: 44, height: 44)
-                                .overlay(Rectangle().stroke(theme.paperC.opacity(0.35), lineWidth: 0.5))
+                            ZStack(alignment: .leading) {
+                                // Its own ground, so the tile's fill is read as
+                                // the section's own progress and not as part of
+                                // the chapter bar running behind it.
+                                Rectangle().fill(theme.inkC)
+                                Rectangle()
+                                    .fill(theme.accentC)
+                                    .frame(width: 44 * CGFloat(min(max(heard, 0), 1)))
+                                Text(section.roman)
+                                    .font(.ramsMedium(15))
+                                    .foregroundStyle(theme.paperC)
+                                    .frame(width: 44, height: 44)
+                                if done { SectionCheck(tint: theme.paperC) }
+                            }
+                            .frame(width: 44, height: 44)
+                            .overlay(Rectangle().stroke(theme.paperC.opacity(0.35), lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                     }
@@ -258,5 +294,26 @@ struct ChaptersView: View {
 
     private func title(_ chapter: Chapter) -> String {
         chapter.title.isEmpty ? "\(chapter.part.displayName) \(chapter.number)" : chapter.title
+    }
+}
+
+/// The mark on a section that has been heard all the way through.
+///
+/// Drawn rather than set, because a tick at this size wants its own weight:
+/// the system glyph is too fine to survive against the accent at 9 points.
+private struct SectionCheck: View {
+    let tint: Color
+
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 0, y: 4))
+            path.addLine(to: CGPoint(x: 3.2, y: 7.5))
+            path.addLine(to: CGPoint(x: 9, y: 0))
+        }
+        .stroke(tint, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+        .frame(width: 9, height: 8)
+        .padding(5)
+        .frame(width: 44, height: 44, alignment: .topTrailing)
+        .accessibilityHidden(true)
     }
 }

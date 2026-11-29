@@ -64,6 +64,7 @@ struct ReaderScreen: View {
         }
         .sheet(isPresented: $showChapters) {
             ChaptersView(book: book,
+                         progress: viewModel.audio.progress,
                          onPick: { viewModel.jump(toSentence: $0) },
                          startChapterID: viewModel.viewChapterID)
         }
@@ -138,6 +139,10 @@ struct ReaderScreen: View {
                 onChapterTurn = true
             }
         } makePage: { index in
+            // The margins belong to the running text, not to the page between
+            // chapters: that one is a field of colour and has to reach the
+            // edges, or it reads as a card lying on paper rather than as a
+            // pause in the book.
             Group {
                 if index < pages.count {
                     MarkedPage(audio: viewModel.audio,
@@ -147,15 +152,14 @@ struct ReaderScreen: View {
                                theme: theme,
                                onTap: { viewModel.tapped(sentenceID: $0) })
                         .frame(width: box.width, height: box.height, alignment: .topLeading)
+                        .padding(.horizontal, Grid.margin)
+                        .padding(.top, Grid.x(2))
                 } else if let nextChapter {
                     ChapterTurnView(next: nextChapter, theme: theme) {
                         viewModel.openChapter(nextChapter)
                     }
-                    .frame(width: box.width, height: box.height)
                 }
             }
-            .padding(.horizontal, Grid.margin)
-            .padding(.top, Grid.x(2))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }

@@ -74,6 +74,10 @@ final class AudioReader: NSObject, ObservableObject {
         let speed: Int
     }
 
+    /// What has been heard. Owned here because this is the only place that
+    /// knows when a sentence has actually been spoken to its end.
+    let progress = ReadingProgress()
+
     private let synthesizer = KokoroSynthesizer()
     private let player = SpeechPlayer()
     private var book: ACIMBook?
@@ -95,11 +99,16 @@ final class AudioReader: NSObject, ObservableObject {
         prepareAudioSession()
 
         player.onClipStarted = { [weak self] id in self?.clipStarted(id) }
+        player.onClipFinished = { [weak self] id in
+            guard let self, id >= 0 else { return }   // -1 is the voice audition
+            self.progress.markSpoken(id)
+        }
         player.onDrained = { [weak self] in self?.drained() }
     }
 
     func attach(book: ACIMBook) {
         self.book = book
+        progress.attach(sentenceCount: book.sentenceCount)
         currentSentenceID = min(max(0, currentSentenceID), max(0, book.sentenceCount - 1))
         nextToEnqueue = currentSentenceID
         if let missing = Self.missingVoiceFiles, !missing.isEmpty {
