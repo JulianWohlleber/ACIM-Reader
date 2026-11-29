@@ -183,7 +183,8 @@ struct ChaptersView: View {
             // selector *is* the progress bar, rather than carrying one.
             filled(width: width - Grid.margin * 2 * CGFloat(1 - openness),
                    fraction: heard,
-                   rest: theme.inkC)
+                   rest: theme.inkC,
+                   strength: 0.7)
                 .frame(height: 2 + CGFloat(openness) * (height - 2))
                 .padding(.horizontal, Grid.margin * CGFloat(1 - openness))
                 .opacity(openness)
@@ -210,11 +211,19 @@ struct ChaptersView: View {
     }
 
     /// A bar that is accent as far as it has been heard and `rest` after that.
-    private func filled(width: CGFloat, fraction: Double, rest: Color) -> some View {
+    ///
+    /// `strength` exists for the open chapter: there the bar is a whole field
+    /// rather than a line, and at full accent it shouts down the title and the
+    /// tiles standing on it. Held back it still reads as progress without
+    /// becoming the loudest thing in the index.
+    private func filled(width: CGFloat,
+                        fraction: Double,
+                        rest: Color,
+                        strength: Double = 1) -> some View {
         ZStack(alignment: .leading) {
             Rectangle().fill(rest)
             Rectangle()
-                .fill(theme.accentC)
+                .fill(theme.accentC.opacity(strength))
                 .frame(width: max(0, width) * CGFloat(min(max(fraction, 0), 1)))
         }
     }
