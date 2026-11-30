@@ -27,9 +27,15 @@ struct PageTextView: UIViewRepresentable {
     let box: CGSize
     let currentSentenceID: Int
     let currentWordRange: NSRange?
+    /// False when the voice is silent. Then this is an ebook: the page is one
+    /// weight of ink, with nothing set back and nothing marked, because
+    /// greying out text nobody is reading aloud only makes it harder to read.
+    let isReading: Bool
     let fontSize: CGFloat
     let theme: RamsTheme
     let onTap: (Int) -> Void
+    /// A tap on the page while the voice is silent. Reading, not seeking.
+    let onQuietTap: () -> Void
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -52,6 +58,8 @@ struct PageTextView: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onTap = onTap
+        coordinator.onQuietTap = onQuietTap
+        coordinator.isReading = isReading
         view.textContainer.size = box
 
         // A page that holds only the *next* sentence must repaint too, or the
@@ -59,8 +67,8 @@ struct PageTextView: UIViewRepresentable {
         let holdsCursor = page.sentenceIDs.contains(currentSentenceID)
             || page.sentenceIDs.contains(currentSentenceID + 1)
         let key = holdsCursor
-            ? "c:\(page.chapterID):\(page.id):\(currentSentenceID):\(currentWordRange?.location ?? -1):\(currentWordRange?.length ?? 0):\(fontSize):\(theme.isDark)"
-            : "i:\(page.chapterID):\(page.id):\(fontSize):\(theme.isDark)"
+            ? "c:\(page.chapterID):\(page.id):\(currentSentenceID):\(currentWordRange?.location ?? -1):\(currentWordRange?.length ?? 0):\(fontSize):\(theme.isDark):\(isReading)"
+            : "i:\(page.chapterID):\(page.id):\(fontSize):\(theme.isDark):\(isReading)"
         guard key != coordinator.renderedKey else { return }
         coordinator.renderedKey = key
         view.attributedText = coloured()
@@ -70,16 +78,25 @@ struct PageTextView: UIViewRepresentable {
         CGSize(width: proposal.width ?? box.width, height: proposal.height ?? box.height)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap) }
+    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap, onQuietTap: onQuietTap) }
 
     final class Coordinator: NSObject {
         var onTap: (Int) -> Void
+        var onQuietTap: () -> Void
+        var isReading = false
         var renderedKey = ""
         weak var textView: UITextView?
 
-        init(onTap: @escaping (Int) -> Void) { self.onTap = onTap }
+        init(onTap: @escaping (Int) -> Void, onQuietTap: @escaping () -> Void) {
+            self.onTap = onTap
+            self.onQuietTap = onQuietTap
+        }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            // With the voice silent this is a book, and a tap on the page is
+            // not an instruction to read from there — it folds the player away
+            // so there is nothing on screen but the text.
+            guard isReading else { onQuietTap(); return }
             guard let view = textView,
                   let text = view.attributedText, text.length > 0,
                   let position = view.closestPosition(to: gesture.location(in: view)) else { return }
@@ -98,6 +115,15 @@ struct PageTextView: UIViewRepresentable {
     private func coloured() -> NSAttributedString {
         let out = NSMutableAttributedString(attributedString: page.text)
         let whole = NSRange(location: 0, length: out.length)
+
+        // Silent: one weight of ink and nothing else. The three strengths and
+        // the marker say where a voice is, and with no voice they say nothing
+        // while making the page harder to read than paper.
+        guard isReading else {
+            out.addAttribute(.foregroundColor, value: theme.ink, range: whole)
+            return out
+        }
+
         out.addAttribute(.foregroundColor, value: theme.inkMuted, range: whole)
 
         // Headings are not part of the reading, so they do not sit back in

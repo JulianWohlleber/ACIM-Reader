@@ -59,6 +59,16 @@ final class ReaderViewModel: ObservableObject {
     var isBrowsing: Bool { !followingAudio }
     var sectionMarks: (index: Int, count: Int) { book.sectionPosition(forSentence: viewSentenceID) }
 
+    /// The chapter the *voice* is in, which is what the player names — not the
+    /// one the eye has wandered to.
+    var audioChapterTitle: String {
+        guard let chapter = book.chapter(withID: book.chapterID(ofSentence: audio.currentSentenceID) ?? 0)
+        else { return "" }
+        return chapter.title.isEmpty
+            ? "\(chapter.part.displayName) \(chapter.number)"
+            : chapter.title
+    }
+
     /// Where this chapter sits in the book — the rail under the marks.
     var chapterPosition: (index: Int, count: Int) {
         let index = book.chapters.firstIndex { $0.id == viewChapterID } ?? 0

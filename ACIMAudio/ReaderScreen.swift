@@ -13,6 +13,8 @@ struct ReaderScreen: View {
     @State private var showChapters = false
     /// True while the page turned past a chapter's last page.
     @State private var onChapterTurn = false
+    /// The player folds away in the reading mode, leaving the page number.
+    @State private var playerHidden = false
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("readerFontSize") private var fontSize: Double = 19
@@ -45,18 +47,30 @@ struct ReaderScreen: View {
             let pageIndex = paginator.pageIndex(ofSentence: viewModel.viewSentenceID, in: pages)
             let nextChapter = book.chapter(withID: viewModel.viewChapterID + 1)
 
-            VStack(spacing: 0) {
-                header
-                    .frame(height: headerHeight)
-                    .hairline(theme)
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 0) {
+                    header
+                        .frame(height: headerHeight)
+                        .hairline(theme)
 
-                pager(pages: pages, pageIndex: pageIndex, nextChapter: nextChapter, box: box)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    pager(pages: pages, pageIndex: pageIndex, nextChapter: nextChapter, box: box)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
 
-                footer(pageIndex: pageIndex,
-                       pageCount: max(1, pages.count),
-                       bottomInset: bottomInset)
-                    .frame(height: footerHeight + bottomInset)
+                // The player lies over the page rather than taking a strip of
+                // it, so the reading measure does not change when it goes away.
+                PlayerOverlay(viewModel: viewModel,
+                              pageIndex: pageIndex,
+                              pageCount: max(1, pages.count),
+                              bottomInset: bottomInset,
+                              hidden: $playerHidden,
+                              onVoices: { showVoices = true },
+                              onPage: { index in
+                                  guard let page = pages[safe: index] else { return }
+                                  viewModel.browsed(toSentence: page.firstSentenceID,
+                                                    holdsAudio: page.sentenceIDs
+                                                        .contains(viewModel.audio.currentSentenceID))
+                              })
             }
         }
         .ignoresSafeArea(edges: .bottom)
@@ -160,7 +174,11 @@ struct ReaderScreen: View {
                                box: box,
                                fontSize: CGFloat(fontSize),
                                theme: theme,
-                               onTap: { viewModel.tapped(sentenceID: $0) })
+                               isReading: viewModel.audio.isPlaying,
+                               onTap: { viewModel.tapped(sentenceID: $0) },
+                               onQuietTap: {
+                                   withAnimation { playerHidden.toggle() }
+                               })
                         .frame(width: box.width, height: box.height, alignment: .topLeading)
                         .padding(.horizontal, Grid.margin)
                         .padding(.top, Grid.x(2))
@@ -176,69 +194,6 @@ struct ReaderScreen: View {
 
     // MARK: - Control strip
 
-    private func footer(pageIndex: Int, pageCount: Int, bottomInset: CGFloat) -> some View {
-        let marks = viewModel.sectionMarks
-        let place = viewModel.chapterPosition
-
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Grid.x(1.25)) {
-                Text("Page \(min(pageIndex, pageCount - 1) + 1) of \(pageCount)")
-                    .panelLabel(theme)
-
-                // One mark per sub-chapter, filled up to where you are.
-                HStack(spacing: Grid.x(0.75)) {
-                    ForEach(0..<marks.count, id: \.self) { index in
-                        Circle()
-                            .fill(index <= marks.index ? theme.inkC : theme.hairlineC)
-                            .frame(width: 6, height: 6)
-                    }
-                }
-
-                // And where this chapter sits in the whole book.
-                GeometryReader { rail in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(theme.hairlineC)
-                        Rectangle()
-                            .fill(theme.inkC)
-                            .frame(width: max(2, rail.size.width
-                                   * CGFloat(place.index + 1) / CGFloat(place.count)))
-                    }
-                }
-                .frame(height: 2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Grid.margin)
-            .padding(.bottom, bottomInset)
-            .frame(maxHeight: .infinity)
-            .background(theme.surfaceC)
-
-            Button {
-                if viewModel.audio.isPlaying { viewModel.pressedPause() }
-                else { viewModel.pressedPlay() }
-            } label: {
-                Group {
-                    if viewModel.audio.isPreparing {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .tint(theme.paperC)
-                    } else {
-                        Image(systemName: viewModel.audio.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(theme.paperC)
-                    }
-                }
-                .padding(.bottom, bottomInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Orange invites the press; while the voice actually speaks the
-                // block goes quiet and black, and the orange belongs to the word.
-                .background(viewModel.audio.isPlaying ? theme.inkC : theme.accentC)
-            }
-            .buttonStyle(.plain)
-            .frame(width: Grid.x(10))
-            .accessibilityLabel(viewModel.audio.isPlaying ? "Pause" : "Play")
-        }
-        .hairline(theme, edge: .top)
-    }
 }
 
 /// The mark that says a heading opens something.
@@ -281,15 +236,19 @@ private struct MarkedPage: View {
     let box: CGSize
     let fontSize: CGFloat
     let theme: RamsTheme
+    let isReading: Bool
     let onTap: (Int) -> Void
+    let onQuietTap: () -> Void
 
     var body: some View {
         PageTextView(page: page,
                      box: box,
                      currentSentenceID: audio.currentSentenceID,
                      currentWordRange: audio.currentWordRange,
+                     isReading: isReading,
                      fontSize: fontSize,
                      theme: theme,
-                     onTap: onTap)
+                     onTap: onTap,
+                     onQuietTap: onQuietTap)
     }
 }
