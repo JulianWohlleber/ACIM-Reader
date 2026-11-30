@@ -38,6 +38,21 @@ reason.
 so a container is signed after its contents. `build-install.sh` already does
 this — do not narrow it back to a glob.
 
+## Changing the sherpa version invalidates both build folders
+
+After pinning the package to a different version, delete the derived data —
+`.build/dd-sim` **and** `.build/dd-device`. The C headers change with it, and a
+precompiled module from the old version fails the build with
+
+    error: file '…/c-api.h' has been modified since the module file … was built
+
+which says nothing about versions and reads like a corrupted checkout. The two
+folders are separate, so fixing one does not fix the other: this cost a device
+build days after the simulator had been working fine. Worse, `build-install.sh`
+shows only the last forty lines of its log on failure and that message is not
+among them — look in `.build/dd-device.log` before believing a build failed for
+no reason.
+
 ## Installing on the phone
 
 - The iPhone is paired **over Wi-Fi**, not cable. It drops to `unavailable`
