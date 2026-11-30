@@ -22,10 +22,10 @@ final class ReaderViewModel: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(book: ACIMBook, reader: AudioReader? = nil) {
+    init(book: ACIMBook, ref: BookRef, reader: AudioReader? = nil) {
         self.book = book
         self.audio = reader ?? AudioReader()
-        audio.attach(book: book)
+        audio.attach(book: book, ref: ref)
         viewSentenceID = audio.currentSentenceID
 
         // `audio` is a nested ObservableObject, so its changes do not reach this
@@ -58,6 +58,16 @@ final class ReaderViewModel: ObservableObject {
     var heading: String { book.heading(forSentence: viewSentenceID) }
     var isBrowsing: Bool { !followingAudio }
     var sectionMarks: (index: Int, count: Int) { book.sectionPosition(forSentence: viewSentenceID) }
+
+    /// The chapter the *voice* is in, which is what the player names — not the
+    /// one the eye has wandered to.
+    var audioChapterTitle: String {
+        guard let chapter = book.chapter(withID: book.chapterID(ofSentence: audio.currentSentenceID) ?? 0)
+        else { return "" }
+        return chapter.title.isEmpty
+            ? "\(chapter.part.displayName) \(chapter.number)"
+            : chapter.title
+    }
 
     /// Where this chapter sits in the book — the rail under the marks.
     var chapterPosition: (index: Int, count: Int) {
@@ -95,15 +105,22 @@ final class ReaderViewModel: ObservableObject {
     }
 
     /// From the chapter overview.
-    func jump(toSentence id: Int) {
+    /// `andPlay` is the difference between going to a place and being read to
+    /// there: picking a chapter should move the eye, pressing its play button
+    /// should move the voice.
+    func jump(toSentence id: Int, andPlay play: Bool = false) {
         audio.seek(to: id)
+        if play { audio.play() }
         viewSentenceID = id
         followingAudio = true
     }
 
-    /// Turning the page past the end of a chapter.
-    func openChapter(_ chapter: Chapter) {
-        viewSentenceID = chapter.firstSentenceID
-        followingAudio = (audio.currentSentenceID == chapter.firstSentenceID)
+    /// Turning the page past the end of a chapter — or back over its start,
+    /// which lands on the last page of the chapter before it rather than on
+    /// its first: you came from that direction, so that is where it continues.
+    func openChapter(_ chapter: Chapter, atEnd: Bool = false) {
+        let id = atEnd ? chapter.lastSentenceID : chapter.firstSentenceID
+        viewSentenceID = id
+        followingAudio = (audio.currentSentenceID == id)
     }
 }

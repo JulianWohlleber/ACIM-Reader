@@ -17,11 +17,14 @@ import SwiftUI
 /// accordion opens *while* you drag.
 struct ChaptersView: View {
     let book: ACIMBook
+    /// The shelf, so the index can lead back out of the book entirely.
+    @ObservedObject var shelf: Shelf
     /// What has been heard. The index is the only place in the app that shows
     /// the shape of a reading rather than a position in it.
     @ObservedObject var progress: ReadingProgress
     /// The sentence to jump to. Call with Section.firstSentenceID or Chapter.firstSentenceID.
-    let onPick: (Int) -> Void
+    /// The sentence to go to, and whether to be read to once there.
+    let onPick: (Int, Bool) -> Void
     /// The chapter to open on, so the overview starts where the reader is.
     var startChapterID: Int = 0
 
@@ -31,6 +34,7 @@ struct ChaptersView: View {
 
     /// Continuous chapter position. 3.0 is chapter index 3 fully open; 3.5 is
     /// half way between three and four, with both half open.
+    @State private var showLibrary = false
     @State private var position: Double = 0
     @State private var dragAnchor: Double = 0
     @State private var isDragging = false
@@ -59,14 +63,41 @@ struct ChaptersView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("Chapters").font(.ramsMedium(17)).foregroundStyle(theme.inkC)
-            Spacer()
+        HStack(spacing: Grid.x(2)) {
+            // The way out of the book, not just out of the index. One step
+            // further back than Done, and on the side a back always lives.
+            Button { showLibrary = true } label: {
+                HStack(spacing: Grid.x(0.5)) {
+                    BackMark(theme: theme)
+                    Text("Library").panelLabel(theme)
+                }
+                .padding(.vertical, Grid.x(1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Text(shelf.openBook.title)
+                .font(.ramsMedium(17))
+                .foregroundStyle(theme.inkC)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            Spacer(minLength: Grid.x(1))
             Button("Done") { dismiss() }.panelLabel(theme)
         }
         .padding(.horizontal, Grid.margin)
         .frame(height: Grid.x(7))
         .hairline(theme)
+        .fullScreenCover(isPresented: $showLibrary) {
+            LibraryView(shelf: shelf,
+                        progress: progress,
+                        onOpen: { book in
+                            shelf.open(book)
+                            showLibrary = false
+                            dismiss()          // and out of the old book's index
+                        },
+                        onClose: { showLibrary = false })
+        }
     }
 
     // MARK: - Layout
@@ -252,24 +283,41 @@ struct ChaptersView: View {
             // something and being read to instead is the wrong answer to a
             // tap. Once the chapter *is* open, the same tap starts it — which
             // is also the only way into a chapter that prints no sections.
-            Button {
-                if openness > 0.9 {
-                    onPick(chapter.firstSentenceID)
-                    dismiss()
-                } else {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        position = Double(index)
+            HStack(alignment: .firstTextBaseline, spacing: Grid.x(1)) {
+                Button {
+                    if openness > 0.9 {
+                        onPick(chapter.firstSentenceID, false)   // go there, do not read
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                            position = Double(index)
+                        }
+                        dragAnchor = Double(index)
                     }
-                    dragAnchor = Double(index)
+                } label: {
+                    Text(title(chapter))
+                        .font(.custom("HelveticaNeue", size: 16 + 5 * CGFloat(openness))
+                                .weight(openness > 0.5 ? .medium : .regular))
+                        .foregroundStyle(theme.inkMutedC.mix(with: theme.paperC, by: openness))
+                        .lineLimit(1)
                 }
-            } label: {
-                Text(title(chapter))
-                    .font(.custom("HelveticaNeue", size: 16 + 5 * CGFloat(openness))
-                            .weight(openness > 0.5 ? .medium : .regular))
-                    .foregroundStyle(theme.inkMutedC.mix(with: theme.paperC, by: openness))
-                    .lineLimit(1)
+                .buttonStyle(.plain)
+
+                if openness > 0.9 {
+                    Spacer(minLength: Grid.x(1))
+                    // Carry on where this chapter was left, rather than from
+                    // its first word. Going to a chapter and resuming it are
+                    // different wishes and now have different controls.
+                    Button {
+                        onPick(progress.resumePoint(from: chapter.firstSentenceID,
+                                                    through: chapter.lastSentenceID), true)
+                        dismiss()
+                    } label: {
+                        ResumeMark(tint: theme.paperC)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
             .padding(.top, Grid.x(1) * CGFloat(openness))
 
             if openness > 0.001, !tiles.isEmpty {
@@ -281,7 +329,7 @@ struct ChaptersView: View {
                         let done = progress.isComplete(from: section.firstSentenceID,
                                                        through: section.lastSentenceID)
                         Button {
-                            onPick(section.firstSentenceID)
+                            onPick(section.firstSentenceID, false)
                             dismiss()
                         } label: {
                             ZStack(alignment: .leading) {
@@ -336,5 +384,45 @@ private struct SectionCheck: View {
         .padding(5)
         .frame(width: 44, height: 44, alignment: .topTrailing)
         .accessibilityHidden(true)
+    }
+}
+
+/// The mark on a control that goes back a level.
+private struct BackMark: View {
+    let theme: RamsTheme
+
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 6, y: 0))
+            path.addLine(to: CGPoint(x: 6, y: 10))
+            path.addLine(to: CGPoint(x: 0, y: 5))
+            path.closeSubpath()
+        }
+        .fill(theme.accentC)
+        .frame(width: 6, height: 10)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Resume: a triangle with a bar, so it is not mistaken for the transport's
+/// plain play. This one carries on from where the chapter was left.
+private struct ResumeMark: View {
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Rectangle().fill(tint).frame(width: 2, height: 14)
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 0))
+                path.addLine(to: CGPoint(x: 11, y: 7))
+                path.addLine(to: CGPoint(x: 0, y: 14))
+                path.closeSubpath()
+            }
+            .fill(tint)
+            .frame(width: 11, height: 14)
+        }
+        .padding(.horizontal, Grid.x(1))
+        .padding(.vertical, Grid.x(1))
+        .contentShape(Rectangle())
     }
 }

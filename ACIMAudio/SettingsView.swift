@@ -25,7 +25,7 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Voice.allCases) { voice in
+                    ForEach(Voice.offered(for: audio.language)) { voice in
                         Button {
                             audio.voice = voice
                             audio.preview(voice)

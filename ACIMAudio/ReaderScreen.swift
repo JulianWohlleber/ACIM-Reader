@@ -11,8 +11,19 @@ struct ReaderScreen: View {
     @State private var paginator = ChapterPaginator()
     @State private var showVoices = false
     @State private var showChapters = false
-    /// True while the page turned past a chapter's last page.
-    @State private var onChapterTurn = false
+    /// Which separator the pager is standing on, if any: -1 is the page
+    /// before this chapter, +1 the page after it. The book is one continuous
+    /// swipe, and these orange pages are what lies between two chapters.
+    @State private var separator: Int?
+    /// The player folds away in the reading mode, leaving the page number.
+    @State private var playerHidden = false
+    /// The page the eye asked for.
+    ///
+    /// It cannot be derived from the sentence being viewed: a long speech runs
+    /// over several pages, so consecutive pages share a first sentence and
+    /// turning to the next one would resolve back to the page you were on.
+    /// Browsing is a page, and only the voice moves by sentence.
+    @State private var requestedPage: Int?
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("readerFontSize") private var fontSize: Double = 19
@@ -21,11 +32,14 @@ struct ReaderScreen: View {
     private var book: ACIMBook { viewModel.book }
 
     private let headerHeight = Grid.x(9)
-    private let footerHeight = Grid.x(9)
+    private let footerHeight = Grid.x(11)
+
+    let shelf: Shelf
 
     @MainActor
-    init(book: ACIMBook) {
-        _viewModel = StateObject(wrappedValue: ReaderViewModel(book: book))
+    init(book: ACIMBook, ref: BookRef, shelf: Shelf) {
+        self.shelf = shelf
+        _viewModel = StateObject(wrappedValue: ReaderViewModel(book: book, ref: ref))
     }
 
     var body: some View {
@@ -35,37 +49,85 @@ struct ReaderScreen: View {
             let bottomInset = geo.safeAreaInsets.bottom
             let box = CGSize(
                 width: max(1, geo.size.width - Grid.margin * 2),
-                height: max(1, geo.size.height - headerHeight - footerHeight - bottomInset - Grid.x(4))
+                height: max(1, geo.size.height - footerHeight - bottomInset - Grid.x(6))
             )
             let pages = paginator.pages(forChapter: viewModel.viewChapterID,
                                         in: book, size: box, fontSize: CGFloat(fontSize))
             let pageIndex = paginator.pageIndex(ofSentence: viewModel.viewSentenceID, in: pages)
             let nextChapter = book.chapter(withID: viewModel.viewChapterID + 1)
 
-            VStack(spacing: 0) {
-                header
-                    .frame(height: headerHeight)
-                    .hairline(theme)
-
+            ZStack(alignment: .bottom) {
+                // No header. Everything the reader does lives at the bottom,
+                // within reach of a thumb, and the page gets the whole screen.
                 pager(pages: pages, pageIndex: pageIndex, nextChapter: nextChapter, box: box)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                footer(pageIndex: pageIndex,
-                       pageCount: max(1, pages.count),
-                       bottomInset: bottomInset)
-                    .frame(height: footerHeight + bottomInset)
+                // The player lies over the page rather than taking a strip of
+                // it, so the reading measure does not change when it goes away.
+                PlayerOverlay(viewModel: viewModel,
+                              // What is on screen, not what the sentence
+                              // implies: a speech spanning pages makes those
+                              // two disagree, and the number must follow the
+                              // paper.
+                              pageIndex: requestedPage ?? pageIndex,
+                              pageCount: max(1, pages.count),
+                              audioPageIndex: book.chapterID(ofSentence: viewModel.audio.currentSentenceID)
+                                  == viewModel.viewChapterID
+                                  ? paginator.pageIndex(ofSentence: viewModel.audio.currentSentenceID,
+                                                        in: pages)
+                                  : nil,
+                              bottomInset: bottomInset,
+                              hidden: $playerHidden,
+                              onVoices: { showVoices = true },
+                              onChapters: { showChapters = true },
+                              previewOf: { index in
+                                  guard let page = pages[safe: index] else { return ("", "") }
+                                  // The sentences, not the laid-out page: the
+                                  // page carries its headings as text and the
+                                  // preview would open with the heading twice.
+                                  let text = page.sentenceIDs.prefix(4)
+                                      .compactMap { book.sentence(withID: $0)?.text }
+                                      .joined(separator: " ")
+                                  return (book.heading(forSentence: page.firstSentenceID),
+                                          String(text.prefix(180)))
+                              },
+                              onPage: { index in
+                                  guard let page = pages[safe: index] else { return }
+                                  requestedPage = index
+                                  viewModel.browsed(toSentence: page.firstSentenceID,
+                                                    holdsAudio: page.sentenceIDs
+                                                        .contains(viewModel.audio.currentSentenceID))
+                              })
             }
         }
         .ignoresSafeArea(edges: .bottom)
-        .background(theme.paperC.ignoresSafeArea())
-        .onChange(of: viewModel.viewChapterID) { _, _ in onChapterTurn = false }
+        // The page between two chapters is a field of colour to the physical
+        // edges. The pager cannot reach past the status bar, so the screen
+        // behind it carries that colour while a separator is on.
+        .background {
+            (separator == nil ? theme.paperC : theme.accentC)
+                .animation(.easeInOut(duration: 0.22), value: separator)
+                .ignoresSafeArea()
+        }
+        .onChange(of: viewModel.viewChapterID) { _, _ in
+            separator = nil
+            requestedPage = nil                 // a new chapter starts at its own page
+        }
+        // Following the voice hands the page back to the sentence it is on.
+        .onChange(of: viewModel.audio.currentSentenceID) { _, _ in
+            if viewModel.followingAudio { requestedPage = nil }
+        }
         .sheet(isPresented: $showVoices) {
             SettingsView(audio: viewModel.audio)
         }
-        .sheet(isPresented: $showChapters) {
+        // Full screen, not a sheet: the index is a place you go to, not a panel
+        // that slides over the page, and it has its own way back out — through
+        // the chapters to the shelf.
+        .fullScreenCover(isPresented: $showChapters) {
             ChaptersView(book: book,
+                         shelf: shelf,
                          progress: viewModel.audio.progress,
-                         onPick: { viewModel.jump(toSentence: $0) },
+                         onPick: { viewModel.jump(toSentence: $0, andPlay: $1) },
                          // Where the voice is, not where the eye wandered off
                          // to: the index is for finding your way back.
                          startChapterID: book.chapterID(ofSentence: viewModel.audio.currentSentenceID)
@@ -75,71 +137,39 @@ struct ReaderScreen: View {
 
     // MARK: - Heading
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Grid.x(1)) {
-            HStack(alignment: .top) {
-                // The way into the chapters. It used to be the heading text
-                // alone: a bare `Text` in a plain button owns only its glyphs,
-                // so a tap a few points high, low or past the last letter fell
-                // through and nothing happened. Now the control carries a
-                // label that names it, a mark that says it opens, and a box
-                // big enough to hit.
-                Button { showChapters = true } label: {
-                    VStack(alignment: .leading, spacing: Grid.x(0.5)) {
-                        Text("Chapters").panelLabel(theme)
-                        HStack(spacing: Grid.x(1)) {
-                            Text(viewModel.heading)
-                                .font(.ramsMedium(16))
-                                .foregroundStyle(theme.inkC)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                            DisclosureMark(theme: theme)
-                        }
-                    }
-                    .padding(.vertical, Grid.x(1))
-                    .padding(.trailing, Grid.x(1))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: Grid.x(2))
-
-                Button { showVoices = true } label: {
-                    Text("Voice")
-                        .panelLabel(theme)
-                        .padding(.vertical, Grid.x(1))
-                        .padding(.leading, Grid.x(2))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Rectangle()
-                .fill(theme.accentC)
-                .frame(width: Grid.x(4), height: 2)
-        }
-        .padding(.horizontal, Grid.margin)
-        .padding(.top, Grid.x(1))
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     // MARK: - The page
 
     private func pager(pages: [ChapterPaginator.Page],
                        pageIndex: Int,
                        nextChapter: Chapter?,
                        box: CGSize) -> some View {
-        let total = pages.count + (nextChapter != nil ? 1 : 0)
-        let shown = onChapterTurn ? pages.count : pageIndex
+        // A chapter is not the end of the book. The pager carries the orange
+        // separator of the chapter before it and of the one after it, so the
+        // whole work can be swiped through and the index is never needed.
+        let previousChapter = book.chapter(withID: viewModel.viewChapterID - 1)
+        let lead = previousChapter != nil ? 1 : 0
+        let trail = nextChapter != nil ? 1 : 0
+        let total = lead + pages.count + trail
+        let shown: Int = {
+            switch separator {
+            case .some(-1): return 0
+            case .some(1):  return lead + pages.count
+            default:  return lead + (requestedPage ?? pageIndex)
+            }
+        }()
 
         return CarouselPager(pageCount: max(1, total), page: shown) { index in
-            if index < pages.count {
-                onChapterTurn = false
-                let page = pages[index]
+            if index < lead {
+                separator = -1
+            } else if index >= lead + pages.count {
+                separator = 1
+            } else {
+                separator = nil
+                let textIndex = index - lead
+                requestedPage = textIndex
+                guard let page = pages[safe: textIndex] else { return }
                 viewModel.browsed(toSentence: page.firstSentenceID,
                                   holdsAudio: page.sentenceIDs.contains(viewModel.audio.currentSentenceID))
-            } else {
-                onChapterTurn = true
             }
         } makePage: { index in
             // The margins belong to the running text, not to the page between
@@ -147,14 +177,38 @@ struct ReaderScreen: View {
             // edges, or it reads as a card lying on paper rather than as a
             // pause in the book.
             Group {
-                if index < pages.count {
+                if index < lead, let previousChapter {
+                    ChapterTurnView(next: previousChapter, theme: theme, backward: true) {
+                        viewModel.openChapter(previousChapter, atEnd: true)
+                    }
+                } else if index < lead + pages.count {
                     MarkedPage(audio: viewModel.audio,
-                               page: pages[index],
+                               page: pages[index - lead],
                                box: box,
                                fontSize: CGFloat(fontSize),
                                theme: theme,
-                               onTap: { viewModel.tapped(sentenceID: $0) })
+                               isReading: viewModel.audio.isPlaying,
+                               onTap: { viewModel.tapped(sentenceID: $0) },
+                               onQuietTap: {
+                                   withAnimation { playerHidden.toggle() }
+                               },
+                               onTurn: { forward in
+                                   let wanted = (requestedPage ?? pageIndex) + (forward ? 1 : -1)
+                                   // Past either end of the chapter the tap
+                                   // lands on the separator, exactly as a
+                                   // swipe would: the book runs on.
+                                   guard let page = pages[safe: wanted] else {
+                                       if forward, nextChapter != nil { separator = 1 }
+                                       if !forward, previousChapter != nil { separator = -1 }
+                                       return
+                                   }
+                                   requestedPage = wanted
+                                   viewModel.browsed(toSentence: page.firstSentenceID,
+                                                     holdsAudio: page.sentenceIDs
+                                                         .contains(viewModel.audio.currentSentenceID))
+                               })
                         .frame(width: box.width, height: box.height, alignment: .topLeading)
+                        .clipped()
                         .padding(.horizontal, Grid.margin)
                         .padding(.top, Grid.x(2))
                 } else if let nextChapter {
@@ -167,92 +221,6 @@ struct ReaderScreen: View {
         }
     }
 
-    // MARK: - Control strip
-
-    private func footer(pageIndex: Int, pageCount: Int, bottomInset: CGFloat) -> some View {
-        let marks = viewModel.sectionMarks
-        let place = viewModel.chapterPosition
-
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Grid.x(1.25)) {
-                Text("Page \(min(pageIndex, pageCount - 1) + 1) of \(pageCount)")
-                    .panelLabel(theme)
-
-                // One mark per sub-chapter, filled up to where you are.
-                HStack(spacing: Grid.x(0.75)) {
-                    ForEach(0..<marks.count, id: \.self) { index in
-                        Circle()
-                            .fill(index <= marks.index ? theme.inkC : theme.hairlineC)
-                            .frame(width: 6, height: 6)
-                    }
-                }
-
-                // And where this chapter sits in the whole book.
-                GeometryReader { rail in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(theme.hairlineC)
-                        Rectangle()
-                            .fill(theme.inkC)
-                            .frame(width: max(2, rail.size.width
-                                   * CGFloat(place.index + 1) / CGFloat(place.count)))
-                    }
-                }
-                .frame(height: 2)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Grid.margin)
-            .padding(.bottom, bottomInset)
-            .frame(maxHeight: .infinity)
-            .background(theme.surfaceC)
-
-            Button {
-                if viewModel.audio.isPlaying { viewModel.pressedPause() }
-                else { viewModel.pressedPlay() }
-            } label: {
-                Group {
-                    if viewModel.audio.isPreparing {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .tint(theme.paperC)
-                    } else {
-                        Image(systemName: viewModel.audio.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(theme.paperC)
-                    }
-                }
-                .padding(.bottom, bottomInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Orange invites the press; while the voice actually speaks the
-                // block goes quiet and black, and the orange belongs to the word.
-                .background(viewModel.audio.isPlaying ? theme.inkC : theme.accentC)
-            }
-            .buttonStyle(.plain)
-            .frame(width: Grid.x(10))
-            .accessibilityLabel(viewModel.audio.isPlaying ? "Pause" : "Play")
-        }
-        .hairline(theme, edge: .top)
-    }
-}
-
-/// The mark that says a heading opens something.
-///
-/// A downward triangle: the same figure the app icon is built from, pointing
-/// the way the panel arrives. Small and in the signal colour, because it is
-/// the only thing on the page asking to be pressed.
-private struct DisclosureMark: View {
-    let theme: RamsTheme
-
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 0, y: 0))
-            path.addLine(to: CGPoint(x: 10, y: 0))
-            path.addLine(to: CGPoint(x: 5, y: 6))
-            path.closeSubpath()
-        }
-        .fill(theme.accentC)
-        .frame(width: 10, height: 6)
-        .accessibilityHidden(true)
-    }
 }
 
 /// The page, watching the reader itself.
@@ -274,15 +242,21 @@ private struct MarkedPage: View {
     let box: CGSize
     let fontSize: CGFloat
     let theme: RamsTheme
+    let isReading: Bool
     let onTap: (Int) -> Void
+    let onQuietTap: () -> Void
+    let onTurn: (Bool) -> Void
 
     var body: some View {
         PageTextView(page: page,
                      box: box,
                      currentSentenceID: audio.currentSentenceID,
                      currentWordRange: audio.currentWordRange,
+                     isReading: isReading,
                      fontSize: fontSize,
                      theme: theme,
-                     onTap: onTap)
+                     onTap: onTap,
+                     onQuietTap: onQuietTap,
+                     onTurn: onTurn)
     }
 }
