@@ -172,6 +172,15 @@ syllable. Roughly 100–200 ms accurate. The *sentence* boundary is exact. An
 exact word position is possible — the model exposes per-token durations — but
 needs the tokenisation done directly rather than through sherpa.
 
+## Faust keeps its 1808 spelling
+
+Decided after listening to both: `sey`, `freylich`, `Bey`, `Studirzimmer`,
+`Thor` stay. The text is the 1808 Cotta printing and reads as one.
+
+If that is ever revisited, modernise in `Tools/build_faust.py` as a list of
+substitutions, never in the corpus file. Then what was changed stays legible
+and the printed spelling can be had back by deleting a line.
+
 ## Reading view
 
 - **Never change font metrics while reading.** Giving the spoken word a heavier
