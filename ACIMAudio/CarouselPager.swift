@@ -21,31 +21,43 @@ struct CarouselPager<Page: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(0..<max(pageCount, 1), id: \.self) { index in
-                        makePage(index)
-                            .frame(width: geo.size.width, height: geo.size.height)
-                            .clipped()
-                            .id(index)
+            // Written through a reader, read through `scrollPosition`.
+            // Assigning the position binding is how one *observes* where the
+            // scroll view is; it does not reliably move it, which is why a
+            // page turned from outside — an edge tap, the chapter index, the
+            // voice crossing a break — did nothing while the number changed.
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(0..<max(pageCount, 1), id: \.self) { index in
+                            makePage(index)
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .clipped()
+                                .id(index)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $position, anchor: .center)
+                .scrollIndicators(.hidden)
+                .onAppear {
+                    position = page
+                    reader.scrollTo(page, anchor: .center)
+                }
+                // Driven from outside: follow-the-audio, the contents list,
+                // an edge tap, the scrubber.
+                .onChange(of: page) { _, newPage in
+                    guard position != newPage else { return }
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        reader.scrollTo(newPage, anchor: .center)
                     }
                 }
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $position, anchor: .center)
-            .scrollIndicators(.hidden)
-            .onAppear { position = page }
-            // Driven from outside: follow-the-audio, the contents list,
-            // "back to page N".
-            .onChange(of: page) { _, newPage in
-                guard position != newPage else { return }
-                withAnimation(.easeInOut(duration: 0.3)) { position = newPage }
-            }
-            // Driven by the finger.
-            .onChange(of: position) { _, newPosition in
-                guard let newPosition, newPosition != page else { return }
-                didSwipe(newPosition)
+                // Driven by the finger.
+                .onChange(of: position) { _, newPosition in
+                    guard let newPosition, newPosition != page else { return }
+                    didSwipe(newPosition)
+                }
             }
         }
     }

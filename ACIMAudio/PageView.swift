@@ -36,6 +36,8 @@ struct PageTextView: UIViewRepresentable {
     let onTap: (Int) -> Void
     /// A tap on the page while the voice is silent. Reading, not seeking.
     let onQuietTap: () -> Void
+    /// A tap near an edge: the page turns, as it would in a book.
+    let onTurn: (Bool) -> Void
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -51,6 +53,15 @@ struct PageTextView: UIViewRepresentable {
                                          action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+
+        // Hold a word to look it up. iOS carries the dictionaries — on a German
+        // device the Duden Universalwörterbuch is one of them — so this works
+        // offline and asks nobody for a licence. There is no public Duden API
+        // to call instead.
+        let hold = UILongPressGestureRecognizer(target: context.coordinator,
+                                                action: #selector(Coordinator.handleHold(_:)))
+        hold.minimumPressDuration = 0.45
+        view.addGestureRecognizer(hold)
         context.coordinator.textView = view
         return view
     }
@@ -59,6 +70,7 @@ struct PageTextView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onTap = onTap
         coordinator.onQuietTap = onQuietTap
+        coordinator.onTurn = onTurn
         coordinator.isReading = isReading
         view.textContainer.size = box
 
@@ -78,21 +90,56 @@ struct PageTextView: UIViewRepresentable {
         CGSize(width: proposal.width ?? box.width, height: proposal.height ?? box.height)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onTap: onTap, onQuietTap: onQuietTap) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onTap: onTap, onQuietTap: onQuietTap, onTurn: onTurn)
+    }
 
     final class Coordinator: NSObject {
         var onTap: (Int) -> Void
         var onQuietTap: () -> Void
+        var onTurn: (Bool) -> Void
         var isReading = false
         var renderedKey = ""
         weak var textView: UITextView?
 
-        init(onTap: @escaping (Int) -> Void, onQuietTap: @escaping () -> Void) {
+        init(onTap: @escaping (Int) -> Void,
+             onQuietTap: @escaping () -> Void,
+             onTurn: @escaping (Bool) -> Void) {
             self.onTap = onTap
             self.onQuietTap = onQuietTap
+            self.onTurn = onTurn
+        }
+
+        /// How much of each side turns the page. A fifth is wide enough to hit
+        /// without aiming and narrow enough that the middle of the page, where
+        /// the words are, still belongs to the words.
+        private static let edgeShare: CGFloat = 0.2
+
+        @objc func handleHold(_ gesture: UILongPressGestureRecognizer) {
+            guard gesture.state == .began,
+                  let view = textView,
+                  let text = view.attributedText, text.length > 0,
+                  let position = view.closestPosition(to: gesture.location(in: view)),
+                  let range = view.tokenizer.rangeEnclosingPosition(position,
+                                                                   with: .word,
+                                                                   inDirection: .layout(.right)),
+                  let word = view.text(in: range), !word.isEmpty else { return }
+
+            let reference = UIReferenceLibraryViewController(term: word)
+            var presenter: UIResponder? = view
+            while let next = presenter, !(next is UIViewController) { presenter = next.next }
+            (presenter as? UIViewController)?.present(reference, animated: true)
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            // The edges turn the page, reading aloud or not, the way the
+            // corners of a paperback do.
+            if let view = textView, view.bounds.width > 0 {
+                let x = gesture.location(in: view).x
+                let edge = view.bounds.width * Self.edgeShare
+                if x < edge { onTurn(false); return }
+                if x > view.bounds.width - edge { onTurn(true); return }
+            }
             // With the voice silent this is a book, and a tap on the page is
             // not an instruction to read from there — it folds the player away
             // so there is nothing on screen but the text.

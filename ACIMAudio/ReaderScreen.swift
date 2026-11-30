@@ -15,6 +15,13 @@ struct ReaderScreen: View {
     @State private var onChapterTurn = false
     /// The player folds away in the reading mode, leaving the page number.
     @State private var playerHidden = false
+    /// The page the eye asked for.
+    ///
+    /// It cannot be derived from the sentence being viewed: a long speech runs
+    /// over several pages, so consecutive pages share a first sentence and
+    /// turning to the next one would resolve back to the page you were on.
+    /// Browsing is a page, and only the voice moves by sentence.
+    @State private var requestedPage: Int?
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage("readerFontSize") private var fontSize: Double = 19
@@ -69,6 +76,7 @@ struct ReaderScreen: View {
                               onChapters: { showChapters = true },
                               onPage: { index in
                                   guard let page = pages[safe: index] else { return }
+                                  requestedPage = index
                                   viewModel.browsed(toSentence: page.firstSentenceID,
                                                     holdsAudio: page.sentenceIDs
                                                         .contains(viewModel.audio.currentSentenceID))
@@ -77,7 +85,14 @@ struct ReaderScreen: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(theme.paperC.ignoresSafeArea())
-        .onChange(of: viewModel.viewChapterID) { _, _ in onChapterTurn = false }
+        .onChange(of: viewModel.viewChapterID) { _, _ in
+            onChapterTurn = false
+            requestedPage = nil                 // a new chapter starts at its own page
+        }
+        // Following the voice hands the page back to the sentence it is on.
+        .onChange(of: viewModel.audio.currentSentenceID) { _, _ in
+            if viewModel.followingAudio { requestedPage = nil }
+        }
         .sheet(isPresented: $showVoices) {
             SettingsView(audio: viewModel.audio)
         }
@@ -105,11 +120,12 @@ struct ReaderScreen: View {
                        nextChapter: Chapter?,
                        box: CGSize) -> some View {
         let total = pages.count + (nextChapter != nil ? 1 : 0)
-        let shown = onChapterTurn ? pages.count : pageIndex
+        let shown = onChapterTurn ? pages.count : (requestedPage ?? pageIndex)
 
         return CarouselPager(pageCount: max(1, total), page: shown) { index in
             if index < pages.count {
                 onChapterTurn = false
+                requestedPage = index
                 let page = pages[index]
                 viewModel.browsed(toSentence: page.firstSentenceID,
                                   holdsAudio: page.sentenceIDs.contains(viewModel.audio.currentSentenceID))
@@ -132,6 +148,14 @@ struct ReaderScreen: View {
                                onTap: { viewModel.tapped(sentenceID: $0) },
                                onQuietTap: {
                                    withAnimation { playerHidden.toggle() }
+                               },
+                               onTurn: { forward in
+                                   let wanted = (requestedPage ?? pageIndex) + (forward ? 1 : -1)
+                                   guard let page = pages[safe: wanted] else { return }
+                                   requestedPage = wanted
+                                   viewModel.browsed(toSentence: page.firstSentenceID,
+                                                     holdsAudio: page.sentenceIDs
+                                                         .contains(viewModel.audio.currentSentenceID))
                                })
                         .frame(width: box.width, height: box.height, alignment: .topLeading)
                         .padding(.horizontal, Grid.margin)
@@ -170,6 +194,7 @@ private struct MarkedPage: View {
     let isReading: Bool
     let onTap: (Int) -> Void
     let onQuietTap: () -> Void
+    let onTurn: (Bool) -> Void
 
     var body: some View {
         PageTextView(page: page,
@@ -180,6 +205,7 @@ private struct MarkedPage: View {
                      fontSize: fontSize,
                      theme: theme,
                      onTap: onTap,
-                     onQuietTap: onQuietTap)
+                     onQuietTap: onQuietTap,
+                     onTurn: onTurn)
     }
 }
