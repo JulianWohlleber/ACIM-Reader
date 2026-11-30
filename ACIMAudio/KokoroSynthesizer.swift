@@ -78,7 +78,11 @@ actor KokoroSynthesizer {
         }
     }
 
-    private var handle: OpaquePointer?
+    /// One engine per voice model: Kokoro for English, a Piper model per
+    /// German voice. They are kept rather than swapped, because loading one
+    /// costs seconds and a reader switching voices to compare them should not
+    /// pay that twice.
+    private var handles: [String: OpaquePointer] = [:]
     private var ownedStrings: [UnsafeMutablePointer<CChar>] = []
 
     /// Files fetched by `Tools/fetch-voices.sh` and bundled as resources.
@@ -115,11 +119,37 @@ actor KokoroSynthesizer {
         return copy
     }
 
-    /// Build the engine. Safe to call repeatedly; only the first call works.
-    func prepare() throws {
-        guard handle == nil else { return }
+    /// Build the engine for a voice. Safe to call repeatedly.
+    @discardableResult
+    func prepare(_ voice: Voice = .softWoman) throws -> OpaquePointer {
+        let key = voice.piperModel ?? "kokoro"
+        if let existing = handles[key] { return existing }
 
         var config = SherpaOnnxOfflineTtsConfig()
+        if let piper = voice.piperModel {
+            // A Piper voice is a whole model, not a speaker inside one, so it
+            // is configured as VITS and reads the same espeak tables.
+            config.model.vits.model  = UnsafePointer(cString(try path("\(piper).onnx")))
+            config.model.vits.tokens = UnsafePointer(cString(try path("\(piper).tokens.txt")))
+            config.model.vits.data_dir = UnsafePointer(cString(try espeakDataDirectory()))
+            config.model.vits.length_scale = 1.0
+        } else {
+            try prepareKokoro(&config)
+        }
+        config.model.num_threads = Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 2)))
+        config.model.debug = 0
+        config.model.provider = UnsafePointer(cString("cpu"))
+        config.max_num_sentences = 1
+        config.silence_scale = 1.0
+
+        guard let created = SherpaOnnxCreateOfflineTts(&config) else {
+            throw Failure.handleUnavailable
+        }
+        handles[key] = created
+        return created
+    }
+
+    private func prepareKokoro(_ config: inout SherpaOnnxOfflineTtsConfig) throws {
         config.model.kokoro.model   = UnsafePointer(cString(try path("model.int8.onnx")))
         config.model.kokoro.voices  = UnsafePointer(cString(try path("voices.bin")))
         config.model.kokoro.tokens  = UnsafePointer(cString(try path("tokens.txt")))
@@ -135,18 +165,6 @@ actor KokoroSynthesizer {
         config.model.kokoro.data_dir = UnsafePointer(cString(try espeakDataDirectory()))
         config.model.kokoro.lang    = UnsafePointer(cString("en-us"))
         config.model.kokoro.length_scale = 1.0
-        // Synthesis latency is what you hear as a gap, so give it the cores
-        // this phone actually has, while leaving room for audio and UI.
-        config.model.num_threads = Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 2)))
-        config.model.debug = 0
-        config.model.provider = UnsafePointer(cString("cpu"))
-        config.max_num_sentences = 1
-        config.silence_scale = 1.0
-
-        guard let created = SherpaOnnxCreateOfflineTts(&config) else {
-            throw Failure.handleUnavailable
-        }
-        handle = created
     }
 
     /// Synthesise one sentence. The reader always speaks a single sentence, so
@@ -156,8 +174,7 @@ actor KokoroSynthesizer {
         // their turn in the actor's queue, and a look-ahead that a tap made
         // pointless must drop out before it takes the engine.
         try Task.checkCancellation()
-        try prepare()
-        guard let handle else { throw Failure.handleUnavailable }
+        let handle = try prepare(voice)
 
         var generation = SherpaOnnxGenerationConfig()
         generation.sid = voice.speakerID
@@ -202,7 +219,7 @@ actor KokoroSynthesizer {
     }
 
     deinit {
-        if let handle { SherpaOnnxDestroyOfflineTts(handle) }
+        handles.values.forEach { SherpaOnnxDestroyOfflineTts($0) }
         ownedStrings.forEach { free($0) }
     }
 }

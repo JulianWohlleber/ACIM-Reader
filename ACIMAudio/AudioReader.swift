@@ -118,6 +118,12 @@ final class AudioReader: NSObject, ObservableObject {
         self.language = ref.language
         clips.removeAll()
         timings.removeAll()
+        // A book is only read in its own language. The stored voice belongs to
+        // whatever was open before, and an English voice reading Faust is not
+        // an accent, it is nonsense.
+        if voice.language != ref.language {
+            voice = Voice.fallback(for: ref.language)
+        }
         progress.use(bookID: ref.id)
         progress.attach(sentenceCount: book.sentenceCount)
         currentSentenceID = UserDefaults.standard.integer(forKey: Keys.position(ref.id))
