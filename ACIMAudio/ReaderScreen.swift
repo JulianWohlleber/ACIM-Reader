@@ -23,9 +23,12 @@ struct ReaderScreen: View {
     private let headerHeight = Grid.x(9)
     private let footerHeight = Grid.x(9)
 
+    let shelf: Shelf
+
     @MainActor
-    init(book: ACIMBook) {
-        _viewModel = StateObject(wrappedValue: ReaderViewModel(book: book))
+    init(book: ACIMBook, ref: BookRef, shelf: Shelf) {
+        self.shelf = shelf
+        _viewModel = StateObject(wrappedValue: ReaderViewModel(book: book, ref: ref))
     }
 
     var body: some View {
@@ -62,8 +65,12 @@ struct ReaderScreen: View {
         .sheet(isPresented: $showVoices) {
             SettingsView(audio: viewModel.audio)
         }
-        .sheet(isPresented: $showChapters) {
+        // Full screen, not a sheet: the index is a place you go to, not a panel
+        // that slides over the page, and it has its own way back out — through
+        // the chapters to the shelf.
+        .fullScreenCover(isPresented: $showChapters) {
             ChaptersView(book: book,
+                         shelf: shelf,
                          progress: viewModel.audio.progress,
                          onPick: { viewModel.jump(toSentence: $0) },
                          // Where the voice is, not where the eye wandered off

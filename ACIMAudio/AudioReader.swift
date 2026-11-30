@@ -54,7 +54,8 @@ final class AudioReader: NSObject, ObservableObject {
     private enum Keys {
         static let rate = "acim.audioRate"
         static let voice = "acim.audioVoice"
-        static let position = "acim.lastPosition"
+        /// Per book, so each keeps its own place.
+        static func position(_ bookID: String) -> String { "position.\(bookID)" }
     }
 
     /// How many sentences are kept synthesised beyond the ones already handed
@@ -95,7 +96,6 @@ final class AudioReader: NSObject, ObservableObject {
         voice = Voice(rawValue: UserDefaults.standard.string(forKey: Keys.voice) ?? "") ?? .softWoman
         super.init()
 
-        currentSentenceID = UserDefaults.standard.integer(forKey: Keys.position)
         prepareAudioSession()
 
         player.onClipStarted = { [weak self] id in self?.clipStarted(id) }
@@ -106,9 +106,21 @@ final class AudioReader: NSObject, ObservableObject {
         player.onDrained = { [weak self] in self?.drained() }
     }
 
-    func attach(book: ACIMBook) {
+    /// Which book is open: the id keys the saved place, the language decides
+    /// which voice may speak it.
+    private(set) var bookID = ""
+    private(set) var language = "en-us"
+
+    func attach(book: ACIMBook, ref: BookRef) {
+        stop()
         self.book = book
+        self.bookID = ref.id
+        self.language = ref.language
+        clips.removeAll()
+        timings.removeAll()
+        progress.use(bookID: ref.id)
         progress.attach(sentenceCount: book.sentenceCount)
+        currentSentenceID = UserDefaults.standard.integer(forKey: Keys.position(ref.id))
         currentSentenceID = min(max(0, currentSentenceID), max(0, book.sentenceCount - 1))
         nextToEnqueue = currentSentenceID
         if let missing = Self.missingVoiceFiles, !missing.isEmpty {
@@ -358,7 +370,8 @@ final class AudioReader: NSObject, ObservableObject {
     // MARK: - Housekeeping
 
     private func persistPosition() {
-        UserDefaults.standard.set(currentSentenceID, forKey: Keys.position)
+        guard !bookID.isEmpty else { return }
+        UserDefaults.standard.set(currentSentenceID, forKey: Keys.position(bookID))
     }
 
     private func prepareAudioSession() {

@@ -22,10 +22,10 @@ final class ReaderViewModel: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
 
-    init(book: ACIMBook, reader: AudioReader? = nil) {
+    init(book: ACIMBook, ref: BookRef, reader: AudioReader? = nil) {
         self.book = book
         self.audio = reader ?? AudioReader()
-        audio.attach(book: book)
+        audio.attach(book: book, ref: ref)
         viewSentenceID = audio.currentSentenceID
 
         // `audio` is a nested ObservableObject, so its changes do not reach this

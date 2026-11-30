@@ -17,6 +17,8 @@ import SwiftUI
 /// accordion opens *while* you drag.
 struct ChaptersView: View {
     let book: ACIMBook
+    /// The shelf, so the index can lead back out of the book entirely.
+    @ObservedObject var shelf: Shelf
     /// What has been heard. The index is the only place in the app that shows
     /// the shape of a reading rather than a position in it.
     @ObservedObject var progress: ReadingProgress
@@ -31,6 +33,7 @@ struct ChaptersView: View {
 
     /// Continuous chapter position. 3.0 is chapter index 3 fully open; 3.5 is
     /// half way between three and four, with both half open.
+    @State private var showLibrary = false
     @State private var position: Double = 0
     @State private var dragAnchor: Double = 0
     @State private var isDragging = false
@@ -59,14 +62,41 @@ struct ChaptersView: View {
     }
 
     private var header: some View {
-        HStack {
-            Text("Chapters").font(.ramsMedium(17)).foregroundStyle(theme.inkC)
-            Spacer()
+        HStack(spacing: Grid.x(2)) {
+            // The way out of the book, not just out of the index. One step
+            // further back than Done, and on the side a back always lives.
+            Button { showLibrary = true } label: {
+                HStack(spacing: Grid.x(0.5)) {
+                    BackMark(theme: theme)
+                    Text("Library").panelLabel(theme)
+                }
+                .padding(.vertical, Grid.x(1))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Text(shelf.openBook.title)
+                .font(.ramsMedium(17))
+                .foregroundStyle(theme.inkC)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            Spacer(minLength: Grid.x(1))
             Button("Done") { dismiss() }.panelLabel(theme)
         }
         .padding(.horizontal, Grid.margin)
         .frame(height: Grid.x(7))
         .hairline(theme)
+        .fullScreenCover(isPresented: $showLibrary) {
+            LibraryView(shelf: shelf,
+                        progress: progress,
+                        onOpen: { book in
+                            shelf.open(book)
+                            showLibrary = false
+                            dismiss()          // and out of the old book's index
+                        },
+                        onClose: { showLibrary = false })
+        }
     }
 
     // MARK: - Layout
@@ -335,6 +365,23 @@ private struct SectionCheck: View {
         .frame(width: 9, height: 8)
         .padding(5)
         .frame(width: 44, height: 44, alignment: .topTrailing)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The mark on a control that goes back a level.
+private struct BackMark: View {
+    let theme: RamsTheme
+
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 6, y: 0))
+            path.addLine(to: CGPoint(x: 6, y: 10))
+            path.addLine(to: CGPoint(x: 0, y: 5))
+            path.closeSubpath()
+        }
+        .fill(theme.accentC)
+        .frame(width: 6, height: 10)
         .accessibilityHidden(true)
     }
 }

@@ -24,15 +24,23 @@ final class ReadingProgress: ObservableObject {
     private var sentenceCount = 0
     private var saveTask: Task<Void, Never>?
 
-    private static let key = "acim.progress.v1"
+    /// Per book: two books must not overwrite each other's reading.
+    private var bookID = ""
+    private var key: String { "progress.\(bookID).v1" }
 
-    init() {
+    init() { words = [] }
+
+    /// Point the store at a book, writing out whatever the last one had.
+    func use(bookID newID: String) {
+        guard newID != bookID else { return }
+        if !bookID.isEmpty { save() }
+        saveTask?.cancel()
+        bookID = newID
         words = []
-        if let data = UserDefaults.standard.data(forKey: Self.key) {
-            words = data.withUnsafeBytes { raw in
-                Array(raw.bindMemory(to: UInt64.self))
-            }
+        if let data = UserDefaults.standard.data(forKey: key) {
+            words = data.withUnsafeBytes { Array($0.bindMemory(to: UInt64.self)) }
         }
+        revision &+= 1
     }
 
     /// Called once the book is known, so the bitmap can grow to fit it.
@@ -101,7 +109,8 @@ final class ReadingProgress: ObservableObject {
     }
 
     private func save() {
+        guard !bookID.isEmpty else { return }
         let data = words.withUnsafeBufferPointer { Data(buffer: $0) }
-        UserDefaults.standard.set(data, forKey: Self.key)
+        UserDefaults.standard.set(data, forKey: key)
     }
 }
