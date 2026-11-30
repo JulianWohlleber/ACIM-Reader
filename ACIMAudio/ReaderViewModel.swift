@@ -95,8 +95,12 @@ final class ReaderViewModel: ObservableObject {
     }
 
     /// From the chapter overview.
-    func jump(toSentence id: Int) {
+    /// `andPlay` is the difference between going to a place and being read to
+    /// there: picking a chapter should move the eye, pressing its play button
+    /// should move the voice.
+    func jump(toSentence id: Int, andPlay play: Bool = false) {
         audio.seek(to: id)
+        if play { audio.play() }
         viewSentenceID = id
         followingAudio = true
     }

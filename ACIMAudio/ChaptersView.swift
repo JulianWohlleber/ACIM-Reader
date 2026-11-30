@@ -23,7 +23,8 @@ struct ChaptersView: View {
     /// the shape of a reading rather than a position in it.
     @ObservedObject var progress: ReadingProgress
     /// The sentence to jump to. Call with Section.firstSentenceID or Chapter.firstSentenceID.
-    let onPick: (Int) -> Void
+    /// The sentence to go to, and whether to be read to once there.
+    let onPick: (Int, Bool) -> Void
     /// The chapter to open on, so the overview starts where the reader is.
     var startChapterID: Int = 0
 
@@ -282,24 +283,41 @@ struct ChaptersView: View {
             // something and being read to instead is the wrong answer to a
             // tap. Once the chapter *is* open, the same tap starts it — which
             // is also the only way into a chapter that prints no sections.
-            Button {
-                if openness > 0.9 {
-                    onPick(chapter.firstSentenceID)
-                    dismiss()
-                } else {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        position = Double(index)
+            HStack(alignment: .firstTextBaseline, spacing: Grid.x(1)) {
+                Button {
+                    if openness > 0.9 {
+                        onPick(chapter.firstSentenceID, false)   // go there, do not read
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                            position = Double(index)
+                        }
+                        dragAnchor = Double(index)
                     }
-                    dragAnchor = Double(index)
+                } label: {
+                    Text(title(chapter))
+                        .font(.custom("HelveticaNeue", size: 16 + 5 * CGFloat(openness))
+                                .weight(openness > 0.5 ? .medium : .regular))
+                        .foregroundStyle(theme.inkMutedC.mix(with: theme.paperC, by: openness))
+                        .lineLimit(1)
                 }
-            } label: {
-                Text(title(chapter))
-                    .font(.custom("HelveticaNeue", size: 16 + 5 * CGFloat(openness))
-                            .weight(openness > 0.5 ? .medium : .regular))
-                    .foregroundStyle(theme.inkMutedC.mix(with: theme.paperC, by: openness))
-                    .lineLimit(1)
+                .buttonStyle(.plain)
+
+                if openness > 0.9 {
+                    Spacer(minLength: Grid.x(1))
+                    // Carry on where this chapter was left, rather than from
+                    // its first word. Going to a chapter and resuming it are
+                    // different wishes and now have different controls.
+                    Button {
+                        onPick(progress.resumePoint(from: chapter.firstSentenceID,
+                                                    through: chapter.lastSentenceID), true)
+                        dismiss()
+                    } label: {
+                        ResumeMark(tint: theme.paperC)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            .buttonStyle(.plain)
             .padding(.top, Grid.x(1) * CGFloat(openness))
 
             if openness > 0.001, !tiles.isEmpty {
@@ -311,7 +329,7 @@ struct ChaptersView: View {
                         let done = progress.isComplete(from: section.firstSentenceID,
                                                        through: section.lastSentenceID)
                         Button {
-                            onPick(section.firstSentenceID)
+                            onPick(section.firstSentenceID, false)
                             dismiss()
                         } label: {
                             ZStack(alignment: .leading) {
@@ -383,5 +401,28 @@ private struct BackMark: View {
         .fill(theme.accentC)
         .frame(width: 6, height: 10)
         .accessibilityHidden(true)
+    }
+}
+
+/// Resume: a triangle with a bar, so it is not mistaken for the transport's
+/// plain play. This one carries on from where the chapter was left.
+private struct ResumeMark: View {
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Rectangle().fill(tint).frame(width: 2, height: 14)
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 0))
+                path.addLine(to: CGPoint(x: 11, y: 7))
+                path.addLine(to: CGPoint(x: 0, y: 14))
+                path.closeSubpath()
+            }
+            .fill(tint)
+            .frame(width: 11, height: 14)
+        }
+        .padding(.horizontal, Grid.x(1))
+        .padding(.vertical, Grid.x(1))
+        .contentShape(Rectangle())
     }
 }

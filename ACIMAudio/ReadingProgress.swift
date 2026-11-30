@@ -68,6 +68,15 @@ final class ReadingProgress: ObservableObject {
         return Double(spoken) / Double(last - first + 1)
     }
 
+    /// Where reading would pick up again: the first sentence in the range that
+    /// has not been heard. A chapter heard to the end starts over, because
+    /// there is no "where I left off" left in it.
+    func resumePoint(from first: Int, through last: Int) -> Int {
+        guard last >= first, first >= 0 else { return max(0, first) }
+        for id in first...last where !isSpoken(id) { return id }
+        return first
+    }
+
     func isComplete(from first: Int, through last: Int) -> Bool {
         guard last >= first, first >= 0 else { return false }
         for id in first...last where !isSpoken(id) { return false }
