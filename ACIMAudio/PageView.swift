@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 extension NSAttributedString.Key {
+    /// Marks a section heading, which belongs to no sentence: it is never
+    /// spoken, never tapped into, and is coloured as type rather than as text
+    /// waiting to be read.
+    static let acimHeading = NSAttributedString.Key("acimHeading")
+
     /// Carries the global sentence id on every glyph of that sentence, so a tap
     /// anywhere in the running text resolves to exactly one sentence — the
     /// audio position.
@@ -95,6 +100,13 @@ struct PageTextView: UIViewRepresentable {
         let whole = NSRange(location: 0, length: out.length)
         out.addAttribute(.foregroundColor, value: theme.inkMuted, range: whole)
 
+        // Headings are not part of the reading, so they do not sit back in
+        // grey with the text that has not been reached yet.
+        page.text.enumerateAttribute(.acimHeading, in: whole) { value, range, _ in
+            guard value != nil else { return }
+            out.addAttribute(.foregroundColor, value: theme.ink, range: range)
+        }
+
         let nextSentenceID = currentSentenceID + 1
         var sentenceOnPage: NSRange?
         page.text.enumerateAttribute(.acimSentence, in: whole) { value, range, _ in
@@ -140,27 +152,29 @@ struct PageTextView: UIViewRepresentable {
     }
 }
 
-/// The card shown after a chapter's last page: turning it starts the next one.
+/// The page that stands between two chapters.
+///
+/// It names the chapter you are about to enter and shows nothing else: no
+/// eyebrow, no rule, no count. A page of one colour and one line is a pause in
+/// the reading — the point is that there is nothing here to read, so the eye
+/// moves on.
 struct ChapterTurnView: View {
     let next: Chapter
     let theme: RamsTheme
     let onOpen: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Grid.x(1)) {
-            Spacer()
-            Text(next.number > 0 ? "\(next.part.displayName) · Chapter \(next.number)" : next.part.displayName)
-                .panelLabel(theme)
-            Text(next.title)
+        ZStack {
+            theme.accentC
+            Text(next.title.isEmpty
+                 ? "\(next.part.displayName) \(next.number)"
+                 : next.title)
                 .font(.ramsBold(28))
-                .foregroundStyle(theme.inkC)
-            Rectangle()
-                .fill(theme.accentC)
-                .frame(width: Grid.x(5), height: 2)
-                .padding(.top, Grid.x(2))
-            Spacer()
+                .foregroundStyle(theme.paperC)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Grid.margin)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
     }

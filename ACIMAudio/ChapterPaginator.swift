@@ -82,19 +82,64 @@ final class ChapterPaginator {
         style.hyphenationFactor = 0
         let body = RamsFont.regular(fontSize)
 
+        // Where a section begins, so the page can name it. A section with
+        // neither number nor title — a workbook lesson's single unnamed one —
+        // gets no heading: there is nothing to say.
+        var headings: [Int: Section] = [:]
+        for section in book.sections(ofChapter: chapterID)
+        where !(section.roman.isEmpty && section.title.isEmpty) {
+            headings[section.firstSentenceID] = section
+        }
+
+        let eyebrowStyle = NSMutableParagraphStyle()
+        eyebrowStyle.paragraphSpacingBefore = (fontSize * 1.8).rounded()
+        eyebrowStyle.paragraphSpacing = (fontSize * 0.2).rounded()
+        let headingStyle = NSMutableParagraphStyle()
+        headingStyle.lineSpacing = (fontSize * 0.2).rounded()
+        headingStyle.paragraphSpacing = (fontSize * 0.8).rounded()
+
         var lastParagraphID = -1
+        var openingASection = false
         for id in chapter.firstSentenceID...chapter.lastSentenceID {
             guard let sentence = book.sentence(withID: id) else { continue }
+
+            // A heading carries no sentence id on purpose. A tap on it must not
+            // select a sentence, and the word marker counts from the start of
+            // its own sentence's run — anything else in that run would shift
+            // every word of it.
+            if let section = headings[id] {
+                if full.length > 0 {
+                    full.append(NSAttributedString(string: "\n",
+                                                   attributes: [.font: body, .paragraphStyle: style]))
+                }
+                if !section.roman.isEmpty {
+                    full.append(NSAttributedString(string: section.roman + "\n", attributes: [
+                        .font: RamsFont.medium(10),
+                        .kern: 1.4,
+                        .paragraphStyle: eyebrowStyle
+                    ]))
+                }
+                if !section.title.isEmpty {
+                    full.append(NSAttributedString(string: section.title + "\n", attributes: [
+                        .font: RamsFont.medium(fontSize + 2),
+                        .paragraphStyle: headingStyle,
+                        .acimHeading: true
+                    ]))
+                }
+                openingASection = true
+            }
+
             // Separators carry no sentence id, so every sentence's run begins
             // exactly at its first character. The word marker is an offset into
             // the sentence, so a stray leading space would shift every word.
-            if full.length > 0 {
+            if full.length > 0, !openingASection {
                 let separator = sentence.paragraphID != lastParagraphID ? "\n" : " "
                 full.append(NSAttributedString(string: separator, attributes: [
                     .font: body, .paragraphStyle: style
                 ]))
             }
             lastParagraphID = sentence.paragraphID
+            openingASection = false
 
             full.append(NSAttributedString(string: sentence.text, attributes: [
                 .font: body,

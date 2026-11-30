@@ -13,6 +13,7 @@
 		11325FBC48594D96E3078EAE /* WordTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F37CBC0283D765AA37D7051 /* WordTiming.swift */; };
 		14F2EB6F545F81451ADB2A38 /* KokoroSynthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB40F76E0A8E65C78EEB42E5 /* KokoroSynthesizer.swift */; };
 		1D552A35C3B2C0CC0CA83954 /* lexicon-acim.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5A42BF2386427FE70A085C46 /* lexicon-acim.txt */; };
+		1F0A97D08C5826C39A8E63FE /* ReadingProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E8F973389186D6DEDF1493B /* ReadingProgress.swift */; };
 		294DDDC9DCAE9BF20AB6C044 /* espeak-ng-data in Resources */ = {isa = PBXBuildFile; fileRef = 5E4BB5407B0255BCD80A8F4D /* espeak-ng-data */; };
 		2E683359AA453881FADC93ED /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4965257BC4F45CB0F00B83B /* SettingsView.swift */; };
 		3360658EF4FB29DFB3D393DD /* ACIMParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F957A551A22A08540BC7E5B0 /* ACIMParser.swift */; };
@@ -43,6 +44,7 @@
 		0203609C967877D27FDD1767 /* tokens.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = tokens.txt; sourceTree = "<group>"; };
 		140180607999570F8371E0A3 /* ReaderScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderScreen.swift; sourceTree = "<group>"; };
 		1500AB67A285C322852CD2FA /* model.int8.onnx */ = {isa = PBXFileReference; path = model.int8.onnx; sourceTree = "<group>"; };
+		1E8F973389186D6DEDF1493B /* ReadingProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingProgress.swift; sourceTree = "<group>"; };
 		27A09D268E23ABE1FA9EE09E /* lexicon-us-en.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "lexicon-us-en.txt"; sourceTree = "<group>"; };
 		2F6315A9B2ABEF2D27B56B32 /* ChaptersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChaptersView.swift; sourceTree = "<group>"; };
 		32D40D93ED00131AD56F0E75 /* ACIMAudioApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ACIMAudioApp.swift; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				60492EF01F181F496C7CE6A6 /* PageView.swift */,
 				140180607999570F8371E0A3 /* ReaderScreen.swift */,
 				BE93A649CE8776C08F39BEEE /* ReaderViewModel.swift */,
+				1E8F973389186D6DEDF1493B /* ReadingProgress.swift */,
 				D508792A888B8D7B243527D6 /* RootView.swift */,
 				B4965257BC4F45CB0F00B83B /* SettingsView.swift */,
 				A578DA423FCECB68E7E00AE6 /* SpeechPlayer.swift */,
@@ -253,6 +256,7 @@
 				5A18A7C0AD8435B70A0BA132 /* PageView.swift in Sources */,
 				8E2900079CBCC1594E3CD41F /* ReaderScreen.swift in Sources */,
 				563AEC8E078CB8CD9C57232D /* ReaderViewModel.swift in Sources */,
+				1F0A97D08C5826C39A8E63FE /* ReadingProgress.swift in Sources */,
 				06C42C4841CB99CC27660BA9 /* RootView.swift in Sources */,
 				2E683359AA453881FADC93ED /* SettingsView.swift in Sources */,
 				91777851402F495819CCAA65 /* SpeechPlayer.swift in Sources */,
