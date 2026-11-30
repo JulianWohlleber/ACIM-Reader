@@ -11,8 +11,10 @@ struct ReaderScreen: View {
     @State private var paginator = ChapterPaginator()
     @State private var showVoices = false
     @State private var showChapters = false
-    /// True while the page turned past a chapter's last page.
-    @State private var onChapterTurn = false
+    /// Which separator the pager is standing on, if any: -1 is the page
+    /// before this chapter, +1 the page after it. The book is one continuous
+    /// swipe, and these orange pages are what lies between two chapters.
+    @State private var separator: Int?
     /// The player folds away in the reading mode, leaving the page number.
     @State private var playerHidden = false
     /// The page the eye asked for.
@@ -30,7 +32,7 @@ struct ReaderScreen: View {
     private var book: ACIMBook { viewModel.book }
 
     private let headerHeight = Grid.x(9)
-    private let footerHeight = Grid.x(9)
+    private let footerHeight = Grid.x(11)
 
     let shelf: Shelf
 
@@ -63,7 +65,11 @@ struct ReaderScreen: View {
                 // The player lies over the page rather than taking a strip of
                 // it, so the reading measure does not change when it goes away.
                 PlayerOverlay(viewModel: viewModel,
-                              pageIndex: pageIndex,
+                              // What is on screen, not what the sentence
+                              // implies: a speech spanning pages makes those
+                              // two disagree, and the number must follow the
+                              // paper.
+                              pageIndex: requestedPage ?? pageIndex,
                               pageCount: max(1, pages.count),
                               audioPageIndex: book.chapterID(ofSentence: viewModel.audio.currentSentenceID)
                                   == viewModel.viewChapterID
@@ -74,6 +80,17 @@ struct ReaderScreen: View {
                               hidden: $playerHidden,
                               onVoices: { showVoices = true },
                               onChapters: { showChapters = true },
+                              previewOf: { index in
+                                  guard let page = pages[safe: index] else { return ("", "") }
+                                  // The sentences, not the laid-out page: the
+                                  // page carries its headings as text and the
+                                  // preview would open with the heading twice.
+                                  let text = page.sentenceIDs.prefix(4)
+                                      .compactMap { book.sentence(withID: $0)?.text }
+                                      .joined(separator: " ")
+                                  return (book.heading(forSentence: page.firstSentenceID),
+                                          String(text.prefix(180)))
+                              },
                               onPage: { index in
                                   guard let page = pages[safe: index] else { return }
                                   requestedPage = index
@@ -86,7 +103,7 @@ struct ReaderScreen: View {
         .ignoresSafeArea(edges: .bottom)
         .background(theme.paperC.ignoresSafeArea())
         .onChange(of: viewModel.viewChapterID) { _, _ in
-            onChapterTurn = false
+            separator = nil
             requestedPage = nil                 // a new chapter starts at its own page
         }
         // Following the voice hands the page back to the sentence it is on.
@@ -119,18 +136,33 @@ struct ReaderScreen: View {
                        pageIndex: Int,
                        nextChapter: Chapter?,
                        box: CGSize) -> some View {
-        let total = pages.count + (nextChapter != nil ? 1 : 0)
-        let shown = onChapterTurn ? pages.count : (requestedPage ?? pageIndex)
+        // A chapter is not the end of the book. The pager carries the orange
+        // separator of the chapter before it and of the one after it, so the
+        // whole work can be swiped through and the index is never needed.
+        let previousChapter = book.chapter(withID: viewModel.viewChapterID - 1)
+        let lead = previousChapter != nil ? 1 : 0
+        let trail = nextChapter != nil ? 1 : 0
+        let total = lead + pages.count + trail
+        let shown: Int = {
+            switch separator {
+            case .some(-1): return 0
+            case .some(1):  return lead + pages.count
+            default:  return lead + (requestedPage ?? pageIndex)
+            }
+        }()
 
         return CarouselPager(pageCount: max(1, total), page: shown) { index in
-            if index < pages.count {
-                onChapterTurn = false
-                requestedPage = index
-                let page = pages[index]
+            if index < lead {
+                separator = -1
+            } else if index >= lead + pages.count {
+                separator = 1
+            } else {
+                separator = nil
+                let textIndex = index - lead
+                requestedPage = textIndex
+                guard let page = pages[safe: textIndex] else { return }
                 viewModel.browsed(toSentence: page.firstSentenceID,
                                   holdsAudio: page.sentenceIDs.contains(viewModel.audio.currentSentenceID))
-            } else {
-                onChapterTurn = true
             }
         } makePage: { index in
             // The margins belong to the running text, not to the page between
@@ -138,9 +170,13 @@ struct ReaderScreen: View {
             // edges, or it reads as a card lying on paper rather than as a
             // pause in the book.
             Group {
-                if index < pages.count {
+                if index < lead, let previousChapter {
+                    ChapterTurnView(next: previousChapter, theme: theme, backward: true) {
+                        viewModel.openChapter(previousChapter, atEnd: true)
+                    }
+                } else if index < lead + pages.count {
                     MarkedPage(audio: viewModel.audio,
-                               page: pages[index],
+                               page: pages[index - lead],
                                box: box,
                                fontSize: CGFloat(fontSize),
                                theme: theme,
@@ -151,7 +187,14 @@ struct ReaderScreen: View {
                                },
                                onTurn: { forward in
                                    let wanted = (requestedPage ?? pageIndex) + (forward ? 1 : -1)
-                                   guard let page = pages[safe: wanted] else { return }
+                                   // Past either end of the chapter the tap
+                                   // lands on the separator, exactly as a
+                                   // swipe would: the book runs on.
+                                   guard let page = pages[safe: wanted] else {
+                                       if forward, nextChapter != nil { separator = 1 }
+                                       if !forward, previousChapter != nil { separator = -1 }
+                                       return
+                                   }
                                    requestedPage = wanted
                                    viewModel.browsed(toSentence: page.firstSentenceID,
                                                      holdsAudio: page.sentenceIDs

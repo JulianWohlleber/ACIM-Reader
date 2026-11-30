@@ -234,21 +234,57 @@ struct PageTextView: UIViewRepresentable {
 struct ChapterTurnView: View {
     let next: Chapter
     let theme: RamsTheme
+    /// True when this page stands *before* the chapter on screen — the way
+    /// back into the one you came from.
+    var backward: Bool = false
     let onOpen: () -> Void
+
+    private var title: String {
+        next.title.isEmpty ? "\(next.part.displayName) \(next.number)" : next.title
+    }
 
     var body: some View {
         ZStack {
             theme.accentC
-            Text(next.title.isEmpty
-                 ? "\(next.part.displayName) \(next.number)"
-                 : next.title)
-                .font(.ramsBold(28))
-                .foregroundStyle(theme.paperC)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Grid.margin)
+            VStack(alignment: .leading, spacing: Grid.x(2)) {
+                Text(backward ? "Back to" : "Next")
+                    .font(.ramsMedium(10))
+                    .tracking(1.4)
+                    .textCase(.uppercase)
+                    .foregroundStyle(theme.paperC.opacity(0.7))
+
+                Text(title)
+                    .font(.ramsBold(28))
+                    .foregroundStyle(theme.paperC)
+                    .multilineTextAlignment(.leading)
+
+                HStack(spacing: Grid.x(0.75)) {
+                    if backward { Image(systemName: "chevron.left") }
+                    Text(backward ? "Swipe back" : "Swipe on")
+                        .font(.ramsMedium(11))
+                        .tracking(1)
+                        .textCase(.uppercase)
+                    if !backward { Image(systemName: "chevron.right") }
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(theme.paperC.opacity(0.7))
+                .padding(.top, Grid.x(1))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Grid.margin)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
+        // The separator is the end of the pager, so a swipe that carries on
+        // outwards has nowhere to go and the book would stop at every chapter.
+        // Simultaneous rather than high priority: the tab view keeps the
+        // inward swipe, which is simply a page back into the text.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 30).onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else { return }
+                if backward ? dx > 40 : dx < -40 { onOpen() }
+            }
+        )
     }
 }

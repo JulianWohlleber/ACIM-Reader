@@ -115,9 +115,12 @@ final class ReaderViewModel: ObservableObject {
         followingAudio = true
     }
 
-    /// Turning the page past the end of a chapter.
-    func openChapter(_ chapter: Chapter) {
-        viewSentenceID = chapter.firstSentenceID
-        followingAudio = (audio.currentSentenceID == chapter.firstSentenceID)
+    /// Turning the page past the end of a chapter — or back over its start,
+    /// which lands on the last page of the chapter before it rather than on
+    /// its first: you came from that direction, so that is where it continues.
+    func openChapter(_ chapter: Chapter, atEnd: Bool = false) {
+        let id = atEnd ? chapter.lastSentenceID : chapter.firstSentenceID
+        viewSentenceID = id
+        followingAudio = (audio.currentSentenceID == id)
     }
 }
