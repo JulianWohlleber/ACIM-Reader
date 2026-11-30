@@ -1,51 +1,54 @@
 import SwiftUI
 
-/// The player, lying over the page.
+/// The player, and the only thing on screen you press.
 ///
-/// It is one element rather than a strip with things in it: the page progress
-/// *is* the background, the way the chapter index's rule is its own progress
-/// bar, and everything else sits on top of that. The page number is the middle
-/// of it because it is what you look for; the chapter stands above the number
-/// because it is the answer to "where am I" and is needed less often than it
-/// used to be shown.
+/// There is no header any more: everything the reader does lives here, within
+/// reach of a thumb, and the page gets the rest of the glass. So the three
+/// things you can do are three visible places — the voice, the chapter, the
+/// transport — rather than words that happen to be tappable.
 ///
-/// Holding and dragging anywhere on it runs through the pages, so a long book
-/// does not have to be swiped a page at a time.
+/// The bar behind them carries two different positions, which are not the same
+/// thing and used to be conflated. **Filled** is how far the voice has read.
+/// The **line** is where the eye is. They coincide while you listen and part
+/// company the moment you turn a page ahead.
 struct PlayerOverlay: View {
     @ObservedObject var viewModel: ReaderViewModel
     let pageIndex: Int
     let pageCount: Int
+    /// Where the voice is in this chapter, or nil when it is reading another.
+    let audioPageIndex: Int?
     let bottomInset: CGFloat
     @Binding var hidden: Bool
     let onVoices: () -> Void
+    let onChapters: () -> Void
     let onPage: (Int) -> Void
 
     @Environment(\.colorScheme) private var scheme
     private var theme: RamsTheme { RamsTheme.current(scheme) }
 
-    @State private var scrubbing = false
+    /// The page the finger is over mid-drag. Nothing turns until it lifts:
+    /// running past six pages should not mean rendering six of them.
+    @State private var preview: Int?
 
-    private var fraction: Double {
+    private var shownIndex: Int { min(max(preview ?? pageIndex, 0), max(0, pageCount - 1)) }
+
+    private func share(of index: Int) -> Double {
         guard pageCount > 1 else { return 1 }
-        return Double(min(pageIndex, pageCount - 1) + 1) / Double(pageCount)
+        return Double(min(max(index, 0), pageCount - 1) + 1) / Double(pageCount)
     }
 
     var body: some View {
         Group {
             if hidden {
-                // Reading, not listening: all that is left is where you are.
-                Text("Page \(min(pageIndex, pageCount - 1) + 1) of \(pageCount)")
+                Text("Page \(shownIndex + 1) of \(pageCount)")
                     .panelLabel(theme)
                     .padding(.bottom, Grid.x(1))
-                    .transition(.opacity)
             } else {
                 card
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .padding(.horizontal, Grid.margin)
         .padding(.bottom, bottomInset > 0 ? bottomInset : Grid.x(2))
-        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: hidden)
     }
 
     private var card: some View {
@@ -53,60 +56,80 @@ struct PlayerOverlay: View {
             GeometryReader { rail in
                 ZStack(alignment: .leading) {
                     Rectangle().fill(.ultraThinMaterial)
-                    // How far through the chapter you are, as the thing itself
-                    // rather than a line drawn under it.
+
+                    if let audioPageIndex {
+                        Rectangle()
+                            .fill(theme.accentC.opacity(0.32))
+                            .frame(width: rail.size.width * CGFloat(share(of: audioPageIndex)))
+                    }
+
+                    // Where the eye is. A line, because it is a position and
+                    // not an amount.
                     Rectangle()
-                        .fill(theme.accentC.opacity(scrubbing ? 0.55 : 0.38))
-                        .frame(width: rail.size.width * CGFloat(fraction))
+                        .fill(theme.inkC.opacity(preview == nil ? 0.45 : 0.9))
+                        .frame(width: 2)
+                        .offset(x: rail.size.width * CGFloat(share(of: shownIndex)) - 1)
                 }
                 .contentShape(Rectangle())
                 .gesture(scrub(width: rail.size.width))
             }
 
-            HStack(spacing: Grid.x(1)) {
-                Button(action: onVoices) {
-                    Text("Voice")
-                        .panelLabel(theme)
-                        .padding(.vertical, Grid.x(1.5))
-                        .padding(.horizontal, Grid.x(1))
-                        .contentShape(Rectangle())
+            HStack(spacing: Grid.x(0.75)) {
+                key(onVoices) {
+                    Text("Voice").panelLabel(theme)
                 }
-                .buttonStyle(.plain)
 
-                Spacer(minLength: 0)
-
-                VStack(spacing: 2) {
-                    Text(viewModel.audioChapterTitle)
-                        .font(.ramsMedium(12))
-                        .foregroundStyle(theme.inkC)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text("Page \(min(pageIndex, pageCount - 1) + 1) of \(pageCount)")
-                        .panelLabel(theme)
+                key(onChapters) {
+                    VStack(spacing: 1) {
+                        Text(viewModel.audioChapterTitle)
+                            .font(.ramsMedium(15))
+                            .foregroundStyle(theme.inkC)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        Text("Page \(shownIndex + 1) of \(pageCount)")
+                            .panelLabel(theme)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .allowsHitTesting(false)
 
-                Spacer(minLength: 0)
-
-                Button {
+                key({
                     if viewModel.audio.isPlaying { viewModel.pressedPause() }
                     else { viewModel.pressedPlay() }
-                } label: {
-                    transportMark
-                        .frame(width: Grid.x(5), height: Grid.x(5))
-                        .contentShape(Rectangle())
+                }) {
+                    transportMark.frame(width: Grid.x(3.5))
                 }
-                .buttonStyle(.plain)
                 .accessibilityLabel(viewModel.audio.isPlaying ? "Pause" : "Play")
             }
-            .padding(.horizontal, Grid.x(1))
+            .padding(Grid.x(0.75))
         }
-        .frame(height: Grid.x(8))
-        .clipShape(RoundedRectangle(cornerRadius: Grid.x(2.5), style: .continuous))
+        .frame(height: Grid.x(9))
+        .clipShape(RoundedRectangle(cornerRadius: Grid.x(2.75), style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: Grid.x(2.5), style: .continuous)
+            RoundedRectangle(cornerRadius: Grid.x(2.75), style: .continuous)
                 .stroke(theme.hairlineC, lineWidth: 0.5)
         )
+    }
+
+    /// A key on the panel: its own field, so it reads as something to press
+    /// rather than as a word that happens to respond.
+    private func key<Content: View>(_ action: @escaping () -> Void,
+                                    @ViewBuilder content: () -> Content) -> some View {
+        Button(action: action) {
+            content()
+                .padding(.vertical, Grid.x(1.25))
+                .padding(.horizontal, Grid.x(1.25))
+                .frame(maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: Grid.x(2), style: .continuous)
+                        .fill(theme.paperC.opacity(0.65))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Grid.x(2), style: .continuous)
+                        .stroke(theme.hairlineC, lineWidth: 0.5)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var transportMark: some View {
@@ -115,25 +138,25 @@ struct PlayerOverlay: View {
                 ProgressView().progressViewStyle(.circular).tint(theme.inkC)
             } else {
                 Image(systemName: viewModel.audio.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 17, weight: .regular))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(theme.inkC)
             }
         }
     }
 
-    /// Holding anywhere on the player and moving runs through the pages. The
-    /// page follows the finger rather than waiting for it to be lifted, so a
-    /// long chapter can be crossed by feel.
+    /// Hold and run along the bar to look through the chapter. The number and
+    /// the line follow the finger; the page itself waits until it lifts.
     private func scrub(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                scrubbing = true
                 guard width > 0, pageCount > 1 else { return }
                 let share = min(max(value.location.x / width, 0), 1)
-                let wanted = min(pageCount - 1, Int(share * CGFloat(pageCount)))
-                if wanted != pageIndex { onPage(wanted) }
+                preview = min(pageCount - 1, Int(share * CGFloat(pageCount)))
             }
-            .onEnded { _ in scrubbing = false }
+            .onEnded { _ in
+                if let wanted = preview, wanted != pageIndex { onPage(wanted) }
+                preview = nil
+            }
     }
 }
 

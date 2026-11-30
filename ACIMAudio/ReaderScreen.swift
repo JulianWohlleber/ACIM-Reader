@@ -40,7 +40,7 @@ struct ReaderScreen: View {
             let bottomInset = geo.safeAreaInsets.bottom
             let box = CGSize(
                 width: max(1, geo.size.width - Grid.margin * 2),
-                height: max(1, geo.size.height - headerHeight - footerHeight - bottomInset - Grid.x(4))
+                height: max(1, geo.size.height - footerHeight - bottomInset - Grid.x(6))
             )
             let pages = paginator.pages(forChapter: viewModel.viewChapterID,
                                         in: book, size: box, fontSize: CGFloat(fontSize))
@@ -48,23 +48,25 @@ struct ReaderScreen: View {
             let nextChapter = book.chapter(withID: viewModel.viewChapterID + 1)
 
             ZStack(alignment: .bottom) {
-                VStack(spacing: 0) {
-                    header
-                        .frame(height: headerHeight)
-                        .hairline(theme)
-
-                    pager(pages: pages, pageIndex: pageIndex, nextChapter: nextChapter, box: box)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                // No header. Everything the reader does lives at the bottom,
+                // within reach of a thumb, and the page gets the whole screen.
+                pager(pages: pages, pageIndex: pageIndex, nextChapter: nextChapter, box: box)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 // The player lies over the page rather than taking a strip of
                 // it, so the reading measure does not change when it goes away.
                 PlayerOverlay(viewModel: viewModel,
                               pageIndex: pageIndex,
                               pageCount: max(1, pages.count),
+                              audioPageIndex: book.chapterID(ofSentence: viewModel.audio.currentSentenceID)
+                                  == viewModel.viewChapterID
+                                  ? paginator.pageIndex(ofSentence: viewModel.audio.currentSentenceID,
+                                                        in: pages)
+                                  : nil,
                               bottomInset: bottomInset,
                               hidden: $playerHidden,
                               onVoices: { showVoices = true },
+                              onChapters: { showChapters = true },
                               onPage: { index in
                                   guard let page = pages[safe: index] else { return }
                                   viewModel.browsed(toSentence: page.firstSentenceID,
@@ -95,54 +97,6 @@ struct ReaderScreen: View {
     }
 
     // MARK: - Heading
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Grid.x(1)) {
-            HStack(alignment: .top) {
-                // The way into the chapters. It used to be the heading text
-                // alone: a bare `Text` in a plain button owns only its glyphs,
-                // so a tap a few points high, low or past the last letter fell
-                // through and nothing happened. Now the control carries a
-                // label that names it, a mark that says it opens, and a box
-                // big enough to hit.
-                Button { showChapters = true } label: {
-                    VStack(alignment: .leading, spacing: Grid.x(0.5)) {
-                        Text("Chapters").panelLabel(theme)
-                        HStack(spacing: Grid.x(1)) {
-                            Text(viewModel.heading)
-                                .font(.ramsMedium(16))
-                                .foregroundStyle(theme.inkC)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                            DisclosureMark(theme: theme)
-                        }
-                    }
-                    .padding(.vertical, Grid.x(1))
-                    .padding(.trailing, Grid.x(1))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: Grid.x(2))
-
-                Button { showVoices = true } label: {
-                    Text("Voice")
-                        .panelLabel(theme)
-                        .padding(.vertical, Grid.x(1))
-                        .padding(.leading, Grid.x(2))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Rectangle()
-                .fill(theme.accentC)
-                .frame(width: Grid.x(4), height: 2)
-        }
-        .padding(.horizontal, Grid.margin)
-        .padding(.top, Grid.x(1))
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 
     // MARK: - The page
 
@@ -192,29 +146,6 @@ struct ReaderScreen: View {
         }
     }
 
-    // MARK: - Control strip
-
-}
-
-/// The mark that says a heading opens something.
-///
-/// A downward triangle: the same figure the app icon is built from, pointing
-/// the way the panel arrives. Small and in the signal colour, because it is
-/// the only thing on the page asking to be pressed.
-private struct DisclosureMark: View {
-    let theme: RamsTheme
-
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 0, y: 0))
-            path.addLine(to: CGPoint(x: 10, y: 0))
-            path.addLine(to: CGPoint(x: 5, y: 6))
-            path.closeSubpath()
-        }
-        .fill(theme.accentC)
-        .frame(width: 10, height: 6)
-        .accessibilityHidden(true)
-    }
 }
 
 /// The page, watching the reader itself.
