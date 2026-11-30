@@ -39,9 +39,11 @@ struct CarouselPager<Page: View>: View {
     var body: some View {
         TabView(selection: $selection) {
             ForEach(0..<max(pageCount, 1), id: \.self) { index in
+                // Not clipped here: the page between two chapters is a field
+                // of colour that has to reach the physical edges, the status
+                // bar included. A page of text clips itself.
                 makePage(index)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
                     .tag(index)
             }
         }

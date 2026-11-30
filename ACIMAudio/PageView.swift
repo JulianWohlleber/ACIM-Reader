@@ -245,33 +245,16 @@ struct ChapterTurnView: View {
 
     var body: some View {
         ZStack {
-            theme.accentC
-            VStack(alignment: .leading, spacing: Grid.x(2)) {
-                Text(backward ? "Back to" : "Next")
-                    .font(.ramsMedium(10))
-                    .tracking(1.4)
-                    .textCase(.uppercase)
-                    .foregroundStyle(theme.paperC.opacity(0.7))
+            // Edge to edge, under the status bar as well: it is a pause in the
+            // book, not a card lying on a page.
+            theme.accentC.ignoresSafeArea()
 
-                Text(title)
-                    .font(.ramsBold(28))
-                    .foregroundStyle(theme.paperC)
-                    .multilineTextAlignment(.leading)
-
-                HStack(spacing: Grid.x(0.75)) {
-                    if backward { Image(systemName: "chevron.left") }
-                    Text(backward ? "Swipe back" : "Swipe on")
-                        .font(.ramsMedium(11))
-                        .tracking(1)
-                        .textCase(.uppercase)
-                    if !backward { Image(systemName: "chevron.right") }
-                }
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(theme.paperC.opacity(0.7))
-                .padding(.top, Grid.x(1))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Grid.margin)
+            Text(title)
+                .font(.ramsBold(28))
+                .foregroundStyle(theme.paperC)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Grid.margin)
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)

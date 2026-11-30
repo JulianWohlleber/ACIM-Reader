@@ -101,7 +101,14 @@ struct ReaderScreen: View {
             }
         }
         .ignoresSafeArea(edges: .bottom)
-        .background(theme.paperC.ignoresSafeArea())
+        // The page between two chapters is a field of colour to the physical
+        // edges. The pager cannot reach past the status bar, so the screen
+        // behind it carries that colour while a separator is on.
+        .background {
+            (separator == nil ? theme.paperC : theme.accentC)
+                .animation(.easeInOut(duration: 0.22), value: separator)
+                .ignoresSafeArea()
+        }
         .onChange(of: viewModel.viewChapterID) { _, _ in
             separator = nil
             requestedPage = nil                 // a new chapter starts at its own page
@@ -201,6 +208,7 @@ struct ReaderScreen: View {
                                                          .contains(viewModel.audio.currentSentenceID))
                                })
                         .frame(width: box.width, height: box.height, alignment: .topLeading)
+                        .clipped()
                         .padding(.horizontal, Grid.margin)
                         .padding(.top, Grid.x(2))
                 } else if let nextChapter {
